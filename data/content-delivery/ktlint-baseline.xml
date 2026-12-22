@@ -318,12 +318,6 @@
         <error line="101" column="1" source="standard:indent" />
         <error line="102" column="1" source="standard:indent" />
     </file>
-    <file name="src/main/kotlin/io/github/alelk/pws/contentdelivery/install/UpdateBookUseCaseImpl.kt">
-        <error line="10" column="1" source="standard:indent" />
-        <error line="10" column="5" source="standard:class-signature" />
-        <error line="10" column="56" source="standard:class-signature" />
-        <error line="12" column="1" source="standard:indent" />
-    </file>
     <file name="src/test/kotlin/io/github/alelk/pws/contentdelivery/bundleArb.kt">
         <error line="1" column="1" source="standard:filename" />
         <error line="40" column="3" source="standard:function-signature" />
