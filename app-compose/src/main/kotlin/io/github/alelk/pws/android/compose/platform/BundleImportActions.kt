@@ -2,6 +2,7 @@ package io.github.alelk.pws.android.compose.platform
 
 import android.net.Uri
 import io.github.alelk.pws.android.compose.R
+import io.github.alelk.pws.android.compose.catchingFailure
 import io.github.alelk.pws.contentdelivery.install.ImportBundleFromFileUseCase
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
@@ -15,7 +16,7 @@ class BundleImportActions internal constructor(
   private val toaster: ShellToaster,
 ) {
   suspend fun import(uri: Uri) {
-    runCatching {
+    catchingFailure {
       importBundleFromFile.invoke(uri)
     }.onSuccess {
       telemetry.event(

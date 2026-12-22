@@ -10,15 +10,15 @@ import java.io.File
  * Lock L6 (pws-android half) of the domain refactoring (pws-core plan `2026-12-22_domain-refactoring`, README §5
  * way 2; DR6): an adapter catches exceptions in exactly one helper per module, which rethrows `CancellationException`
  * first. A bare `runCatching` / `recoverCatching` / `mapCatching` / `Either.catch` / `catch (…: Exception|Throwable)` /
- * `.catch {` / `catch (_:` turns a cancelled operation into an error state, a toast and a telemetry failure. Today's
- * places are a closed map `file → (lines, category: reason)` compared by EXACT equality; step 11.2 shrinks it to the
- * module helpers and the categories "Android lifecycle", "telemetry", "RuStore SDK boundary", "library contract",
- * each rethrowing cancellation. The same regex runs over pws-core adapters (`:domain` jvmTest
- * `AdapterCatchingRatchetTest`).
+ * `.catch {` / `catch (_:` turns a cancelled operation into an error state, a toast and a telemetry failure. The
+ * places are a closed map `file → (lines, category: reason)` compared by EXACT equality; step 11.2 shrank it to the
+ * module helpers (`catchingFailure` of app-compose and of content-delivery) and the categories "Android lifecycle",
+ * "telemetry", "RuStore SDK boundary", "library contract", "other", each rethrowing cancellation. The same regex runs
+ * over pws-core adapters (`:domain` jvmTest `AdapterCatchingRatchetTest`).
  *
  * Scope (inventory 10.1 §2): `data/content-delivery/src/main` and every non-test source set of `app-compose`
  * (`main`, flavors, flavor × build type); comments stripped. Pure JVM — no Robolectric.
- * Floor: 28 lines in 14 files on 2026-12-22 (app-compose main 10 + rustore 12, content-delivery 6).
+ * Floor: 21 lines in 11 files after 11.2 (was 28 lines in 14 files on 2026-12-22: app-compose 22, content-delivery 6).
  *
  * See it red: add `val x = runCatching { 1 }` to any file of `app-compose/src/main` and run
  * `./gradlew :app-compose:testRuDebugUnitTest --tests '*AdapterCatchingRatchetTest'`, then revert.
@@ -31,12 +31,18 @@ class AdapterCatchingRatchetTest :
       file.code.lines().filter { CATCHING.containsMatchIn(it) }.map { file.relativePath to it.trim() }
     }
 
-    test("L6 guard: every source set is scanned and today's places are found (floor 28 lines)") {
+    test("L6 guard: every source set is scanned and today's places are found (floor 21 lines)") {
       println("L6 android: sourceSets=$dirs files=${sources.size} lines=${hits.size}")
       REQUIRED_SOURCE_SETS.forEach {
         withClue("source set $it scanned") { (it in dirs) shouldBe true }
       }
       hits.size shouldBeGreaterThanOrEqual MIN_LINES
+      // the module helpers are found by the same regex — the pattern is not blind
+      listOf("app-compose/src/main", "data/content-delivery/src/main").forEach { dir ->
+        withClue("helper catchingFailure of $dir found") {
+          hits.any { it.first.startsWith(dir) && it.first.endsWith("/CatchingFailure.kt") } shouldBe true
+        }
+      }
     }
 
     test("L6: bare catching in pws-android adapters == KNOWN_ANDROID_CATCHING (exact)") {
@@ -51,7 +57,7 @@ class AdapterCatchingRatchetTest :
     }
   })
 
-private const val MIN_LINES = 28
+private const val MIN_LINES = 21
 
 private val REQUIRED_SOURCE_SETS = listOf("main", "rustore", "ru", "uk", "full").map { "app-compose/src/$it" }
 
@@ -82,37 +88,36 @@ private const val LIFECYCLE = "Android lifecycle"
 private const val TELEMETRY = "telemetry"
 private const val SDK = "RuStore SDK boundary"
 private const val PORT = "port"
+private const val LIBRARY = "library contract"
 private const val OTHER = "other (not suspend / pure call)"
-private const val NOT_RETHROWN = "cancellation not rethrown (11.2)"
+private const val RETHROWN = "catch CancellationException { throw } comes first"
 
-/** Only shrinks (11.2). `file → (matching lines, "category: reason")`; adding an entry is an orchestrator decision. */
+/**
+ * Only shrinks. `file -> (matching lines, "category: reason")`; adding an entry is an orchestrator decision.
+ * After 11.2 (DR6) it is the two module helpers plus the places of the categories "Android lifecycle", "telemetry",
+ * "RuStore SDK boundary", "library contract", "other" — each that wraps a suspend call rethrows cancellation first.
+ */
 private val KNOWN_ANDROID_CATCHING: Map<String, Pair<Int, String>> = mapOf(
+  "$APP/CatchingFailure.kt" to
+    (1 to "$PORT: module helper catchingFailure ($RETHROWN, then Exception -> Result.failure); backup/bundle ops"),
   "$APP/AndroidAppStartupTasks.kt" to
-    (1 to "$LIFECYCLE: retryLegacyMigration -> telemetry; $NOT_RETHROWN"),
+    (1 to "$LIFECYCLE: retryLegacyMigration -> telemetry non-fatal; $RETHROWN"),
   "$APP/PwsBackupAgent.kt" to
-    (2 to "$LIFECYCLE: backup file parse (not suspend) and restoreBackup (rethrows in onFailure)"),
+    (2 to "$LIFECYCLE: backup file parse (not suspend); restoreBackup (rethrows CancellationException in onFailure)"),
   "$APP/PwsComposeApplication.kt" to
-    (1 to "$LIFECYCLE: flavorStartupTasks -> telemetry; $NOT_RETHROWN"),
-  "$APP/platform/BackupFileActions.kt" to
-    (3 to "$PORT: export/complete/import of a backup -> toast + telemetry; $NOT_RETHROWN"),
-  "$APP/platform/BundleImportActions.kt" to
-    (1 to "$PORT: bundle import from a file -> toast + telemetry; $NOT_RETHROWN"),
+    (1 to "$LIFECYCLE: flavorStartupTasks -> telemetry non-fatal; $RETHROWN"),
   "$APP/telemetry/AppMetricaTelemetry.kt" to
-    (2 to "$TELEMETRY: SDK activation and setDataSendingEnabled (not suspend)"),
+    (2 to "$TELEMETRY: SDK activation (Throwable: must not stop the app); setDataSendingEnabled (not suspend)"),
   "$RUSTORE/payment/LegacyRuStoreEntitlementStore.kt" to
-    (3 to "$SDK: Flow.catch narrowed to IOException; LocalDate.parse (not suspend) x2"),
+    (3 to "$SDK: Flow.catch narrowed to IOException (a cancellation is rethrown); LocalDate.parse (not suspend) x2"),
   "$RUSTORE/payment/LegacySettingsImporter.kt" to
-    (1 to "$OTHER: legacyPreferences.first() (DataStore) -> telemetry; $NOT_RETHROWN"),
+    (1 to "$OTHER: legacyPreferences.first() (DataStore, suspend) -> telemetry; $RETHROWN"),
   "$RUSTORE/payment/PaymentController.kt" to
-    (5 to "$SDK: authStatus/purchases/products/onPurchaseSucceeded/openAuthorization -> PaymentError + telemetry"),
+    (5 to "$SDK: SDK calls (suspend; Throwable, $RETHROWN) -> PaymentError + telemetry; openAuthorization"),
   "$RUSTORE/payment/RuStorePaymentProvider.kt" to
-    (3 to "$SDK: narrow ProductPurchaseCancelled, coAwait catch Throwable, proceedIntent (not suspend)"),
-  "$CD/catalog/BookCatalogRepositoryImpl.kt" to
-    (1 to "$PORT: HTTP + withTimeout with retries; cancellation and timeout -> Left(UnknownError)"),
-  "$CD/install/ImportBundleFromFileUseCase.kt" to
-    (1 to "$PORT: catch Exception -> telemetry -> rethrow (a cancellation is reported first)"),
+    (3 to "$SDK: ProductPurchaseCancelled; coAwait (Throwable, $RETHROWN) -> Failed; proceedIntent (not suspend)"),
+  "$CD/CatchingFailure.kt" to
+    (1 to "$PORT: module helper catchingFailure ($RETHROWN, then Exception -> Result.failure); catalog/install/seed"),
   "$CD/install/InstallBookUseCaseImpl.kt" to
-    (2 to "$PORT: install channelFlow -> telemetry + DownloadState.Error; Flow.catch (11.2: L4)"),
-  "$CD/install/SeedBooksFromAssetsUseCase.kt" to
-    (2 to "$OTHER: assets.list (not suspend) and the seed import loop -> telemetry, the loop goes on"),
+    (1 to "$LIBRARY: Flow.catch operator, safety net around the install steps; a cancellation is rethrown first"),
 )

@@ -2,6 +2,7 @@ package io.github.alelk.pws.contentdelivery.install
 
 import android.content.Context
 import io.github.alelk.pws.contentdelivery.ContentKeyProvider
+import io.github.alelk.pws.contentdelivery.catchingFailure
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
 import io.github.alelk.pws.domain.booklibrary.repository.InstalledBookReadRepository
 import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
@@ -45,7 +46,7 @@ class SeedBooksFromAssetsUseCase(
      *   decode) — in which case the normal empty-DB onboarding flow proceeds.
      */
     suspend operator fun invoke(): Boolean = withContext(Dispatchers.IO) {
-        val names = runCatching { context.assets.list(SEED_DIR)?.toList() }
+        val names = catchingFailure { context.assets.list(SEED_DIR)?.toList() }
             .getOrNull().orEmpty()
             .filter { it.endsWith(BUNDLE_SUFFIX) }
         seedBundles(names) { name -> context.assets.open("$SEED_DIR/$name").use { it.readBytes() } }
@@ -69,7 +70,7 @@ class SeedBooksFromAssetsUseCase(
 
         for (name in names) {
             if (name in seeded) continue
-            runCatching {
+            catchingFailure {
                 // decodeBookAuto auto-detects encrypted vs plain-gzip — works for both release
                 // (.enc, encrypted with the release key) and debug/localSeed bundles.
                 val bundle = BundleSerializer.decodeBookAuto(readBytes(name), key)

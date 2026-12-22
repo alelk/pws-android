@@ -2,6 +2,7 @@ package io.github.alelk.pws.android.compose.payment
 
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CancellationException
 import ru.rustore.sdk.pay.RuStorePayClient
 import ru.rustore.sdk.pay.model.PreferredPurchaseType
 import ru.rustore.sdk.pay.model.ProductId
@@ -84,6 +85,8 @@ class RuStorePaymentProvider(
       PurchaseResult.Success
     } catch (_: RuStorePaymentException.ProductPurchaseCancelled) {
       PurchaseResult.Cancelled
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       PurchaseResult.Failed(e)
     }

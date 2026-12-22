@@ -7,6 +7,7 @@ import io.github.alelk.pws.database.PwsDatabase
 import io.github.alelk.pws.database.PwsDatabaseProvider
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.features.platform.AppStartupTasks
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,9 +62,16 @@ class AndroidAppStartupTasks internal constructor(
       migrationGate.await()
       withContext(ioDispatcher) {
         if (operations.hasPendingLegacyMigration()) {
-          runCatching { operations.retryLegacyMigration() }
-            .onSuccess { telemetry.reportLegacyMigration(it) }
-            .onFailure { telemetry.recordError(it, "legacy_migration_retry_failed") }
+          // Android lifecycle (L6 KNOWN): a failed retry is a non-fatal, a cancellation is not (rethrown first).
+          val outcomes = try {
+            operations.retryLegacyMigration()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            telemetry.recordError(e, "legacy_migration_retry_failed")
+            null
+          }
+          if (outcomes != null) telemetry.reportLegacyMigration(outcomes)
         }
         operations.applyPendingRestore()
       }

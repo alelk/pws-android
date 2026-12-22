@@ -33,13 +33,13 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Lock L4 (content-delivery half) of the domain refactoring (pws-core plan `2026-12-22_domain-refactoring`, README §5
  * way 2; DR6, step 11.2): a book install that the user cancels (the collector's job is cancelled mid-download) is NOT
- * a failure — `recordError` is not called, no `DownloadState.Error` is emitted, nothing is imported. Today
- * `InstallBookUseCaseImpl` catches `Exception` (a `CancellationException` included) and reports
- * `book_install_failed`.
+ * a failure — `recordError` is not called, no `DownloadState.Error` is emitted, nothing is imported. Before 11.2
+ * `InstallBookUseCaseImpl` caught `Exception` (a `CancellationException` included) and reported `book_install_failed`;
+ * since 11.2 the steps run in the module helper `catchingFailure`, which rethrows a cancellation first.
  *
  * Robolectric (Context, in-memory Room): NOT RUN in the linux-arm64 sandbox (android-all cannot be downloaded);
- * proven on the Mac before the merge (README §7.5). Red-proof recipe (Mac, 10.3 debt, owed by 11.2 before the
- * switch): `xtest` → `test`, run `./gradlew :data:content-delivery:testDebugUnitTest --tests
+ * proven on the Mac before the merge (README §7.5). Red-proof recipe (Mac, owed by 11.2): on the code before 11.2
+ * (`git stash` of the `InstallBookUseCaseImpl` change) run `./gradlew :data:content-delivery:testDebugUnitTest --tests
  * '*CancellationInsideInstallTest'`, expect "telemetry errors after a cancelled install: expected [], was
  * [book_install_failed: …CancellationException…]"; the guard (a network failure IS reported) must stay green.
  */
@@ -72,8 +72,7 @@ class CancellationInsideInstallTest :
         }
       }
 
-      // PENDING(11.2)
-      xscenario("a cancelled download reports nothing, emits no Error and imports nothing [PENDING(11.2)]") {
+      scenario("a cancelled download reports nothing, emits no Error and imports nothing") {
         runTest {
           val db = inMemoryPwsDb()
           val telemetry = RecordingTelemetry()

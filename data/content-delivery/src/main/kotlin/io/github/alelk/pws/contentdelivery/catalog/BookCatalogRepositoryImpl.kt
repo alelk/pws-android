@@ -1,6 +1,7 @@
 package io.github.alelk.pws.contentdelivery.catalog
 
 import arrow.core.Either
+import io.github.alelk.pws.contentdelivery.catchingFailure
 import io.github.alelk.pws.domain.booklibrary.model.BookCatalogEntry
 import io.github.alelk.pws.domain.booklibrary.repository.BookCatalogRepository
 import io.github.alelk.pws.domain.core.Locale
@@ -12,8 +13,9 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.util.concurrent.TimeoutException
 
 private const val CATALOG_TIMEOUT_MS = 60_000L
 private const val CATALOG_MAX_ATTEMPTS = 3
@@ -29,15 +31,15 @@ class BookCatalogRepositoryImpl(
         var lastError: Throwable? = null
         repeat(maxAttempts) { attempt ->
             if (attempt > 0) delay(5_000L * attempt)
-            runCatching {
+            catchingFailure {
                 Timber.d("Fetching catalog from $catalogUrl (attempt ${attempt + 1}/$maxAttempts)")
-                val json = withTimeout(CATALOG_TIMEOUT_MS) {
+                val json = withTimeoutOrNull(CATALOG_TIMEOUT_MS) {
                     httpClient.get(catalogUrl) {
                         header(HttpHeaders.UserAgent, "pws-android/1.0 (github.com/alelk/pws-android)")
                         header(HttpHeaders.Accept, "application/json")
                         header(HttpHeaders.CacheControl, "no-cache")
                     }.bodyAsText()
-                }
+                } ?: throw TimeoutException("Timed out waiting for $CATALOG_TIMEOUT_MS ms")
                 val catalog = CatalogSerializer.decode(json)
                 Timber.d("Catalog version ${catalog.version}, ${catalog.books.size} books")
                 catalog.books.map { portableEntry ->

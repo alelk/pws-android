@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import io.github.alelk.pws.android.compose.BackupManager
 import io.github.alelk.pws.android.compose.R
+import io.github.alelk.pws.android.compose.catchingFailure
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.portable.BackupService
 import kotlinx.coroutines.CoroutineDispatcher
@@ -70,7 +71,7 @@ class BackupFileActions internal constructor(
   class ExportRequest(val tempFileName: String, val suggestedFileName: String)
 
   /** Builds the backup into a temp file. Null (and a message to the user) when it could not be built. */
-  suspend fun prepareExport(): ExportRequest? = runCatching {
+  suspend fun prepareExport(): ExportRequest? = catchingFailure {
     val text = operations.exportText()
     val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault()).format(Date())
     val tempName = "$TEMP_PREFIX$timestamp$TEMP_SUFFIX"
@@ -86,7 +87,7 @@ class BackupFileActions internal constructor(
     val file = tempFile(tempFileName) ?: return
     try {
       if (target == null) return
-      runCatching {
+      catchingFailure {
         withContext(ioDispatcher) {
           val output = streams.openOutput(target) ?: error("Cannot open output stream")
           output.use { out -> file.inputStream().use { it.copyTo(out) } }
@@ -103,7 +104,7 @@ class BackupFileActions internal constructor(
   }
 
   suspend fun import(uri: Uri) {
-    runCatching {
+    catchingFailure {
       val text = withContext(ioDispatcher) {
         streams.openInput(uri)?.bufferedReader()?.use { it.readText() } ?: error("File cannot be read")
       }
