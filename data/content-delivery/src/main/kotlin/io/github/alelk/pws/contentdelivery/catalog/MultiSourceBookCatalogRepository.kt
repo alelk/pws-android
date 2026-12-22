@@ -4,7 +4,7 @@ import arrow.core.Either
 import io.github.alelk.pws.domain.booklibrary.model.BookCatalogEntry
 import io.github.alelk.pws.domain.booklibrary.model.ContentSource
 import io.github.alelk.pws.domain.booklibrary.repository.BookCatalogRepository
-import io.github.alelk.pws.domain.core.error.ReadError
+import io.github.alelk.pws.domain.core.error.DomainError
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -48,16 +48,16 @@ class MultiSourceBookCatalogRepository(
         .sortedBy { it.priority }
         .map { Source(it.catalogUrl, BookCatalogRepositoryImpl(it.catalogUrl, bundleVariant, httpClient, maxAttempts = 1)) }
 
-    override suspend fun getAvailableBooks(): Either<ReadError, List<BookCatalogEntry>> {
-        if (sources.isEmpty()) return Either.Left(ReadError.UnknownError(Exception("no content sources configured")))
+    override suspend fun getAvailableBooks(): Either<DomainError, List<BookCatalogEntry>> {
+        if (sources.isEmpty()) return Either.Left(catalogFailure("no content sources configured"))
 
         val preferred = sources.firstOrNull { it.url == preferredSourceStore.get() }
         return if (preferred != null) fetchSequential(preferred) else fetchFastest()
     }
 
     /** First launch: race every source in parallel and keep whichever answers first. */
-    private suspend fun fetchFastest(): Either<ReadError, List<BookCatalogEntry>> {
-        var lastError: ReadError = ReadError.UnknownError(message = "all content sources failed")
+    private suspend fun fetchFastest(): Either<DomainError, List<BookCatalogEntry>> {
+        var lastError: DomainError = catalogFailure("all content sources failed")
         repeat(rounds) { round ->
             if (round > 0) delay(backoffMs * round)
             when (val outcome = raceRound()) {
@@ -74,11 +74,11 @@ class MultiSourceBookCatalogRepository(
     }
 
     private suspend fun raceRound(): RaceOutcome = coroutineScope {
-        val results = Channel<Pair<String, Either<ReadError, List<BookCatalogEntry>>>>(capacity = sources.size)
+        val results = Channel<Pair<String, Either<DomainError, List<BookCatalogEntry>>>>(capacity = sources.size)
         val jobs = sources.map { source ->
             launch { results.send(source.url to source.repository.getAvailableBooks()) }
         }
-        var lastError: ReadError = ReadError.UnknownError(message = "all content sources failed")
+        var lastError: DomainError = catalogFailure("all content sources failed")
         try {
             repeat(sources.size) {
                 val (url, result) = results.receive()
@@ -94,9 +94,9 @@ class MultiSourceBookCatalogRepository(
     }
 
     /** Try the remembered source first, then the rest in priority order; remember whoever succeeds. */
-    private suspend fun fetchSequential(preferred: Source): Either<ReadError, List<BookCatalogEntry>> {
+    private suspend fun fetchSequential(preferred: Source): Either<DomainError, List<BookCatalogEntry>> {
         val ordered = listOf(preferred) + sources.filter { it.url != preferred.url }
-        var lastError: ReadError = ReadError.UnknownError(message = "all content sources failed")
+        var lastError: DomainError = catalogFailure("all content sources failed")
         repeat(rounds) { round ->
             if (round > 0) delay(backoffMs * round)
             for (source in ordered) {
@@ -118,6 +118,8 @@ class MultiSourceBookCatalogRepository(
 
     private sealed interface RaceOutcome {
         data class Success(val url: String, val books: List<BookCatalogEntry>) : RaceOutcome
-        data class AllFailed(val error: ReadError) : RaceOutcome
+        data class AllFailed(val error: DomainError) : RaceOutcome
     }
 }
+
+private fun catalogFailure(reason: String): DomainError = DomainError.Infrastructure("fetch catalog", Exception(reason))

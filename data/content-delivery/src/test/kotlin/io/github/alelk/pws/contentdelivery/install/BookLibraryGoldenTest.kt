@@ -14,7 +14,8 @@ import io.github.alelk.pws.database.booklibrary.BookLibraryScenario.failInsertsI
 import io.github.alelk.pws.database.booklibrary.BookLibraryScenario.prepareUpdate
 import io.github.alelk.pws.database.booklibrary.BookLibraryScenario.runScenario
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
-import io.github.alelk.pws.domain.core.error.DeleteError
+import io.github.alelk.pws.domain.core.error.DomainError
+import io.github.alelk.pws.domain.core.error.describe
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.portable.model.BookBundle
 import io.kotest.assertions.throwables.shouldThrowAny
@@ -40,9 +41,13 @@ class BookLibraryGoldenTest :
       override suspend fun uninstall(bookId: BookId): String = uninstall.invoke(bookId).fold(
         ifLeft = { e ->
           when (e) {
-            DeleteError.NotFound -> "not found"
-            is DeleteError.ValidationError -> "refused: ${e.message}"
-            is DeleteError.UnknownError -> "error: ${e.message}"
+            is DomainError.NotFound -> "not found"
+            is DomainError.Validation -> "refused: ${e.detail}"
+            is DomainError.AlreadyExists,
+            is DomainError.Conflict,
+            is DomainError.Unavailable,
+            is DomainError.Infrastructure,
+            -> "error: ${e.describe()}"
           }
         },
         ifRight = { "ok" },

@@ -15,7 +15,9 @@ import io.github.alelk.pws.database.song_tag.SongTagEntity
 import io.github.alelk.pws.database.tag.tagEntity
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
 import io.github.alelk.pws.domain.core.Version
-import io.github.alelk.pws.domain.core.error.DeleteError
+import io.github.alelk.pws.domain.core.error.DomainError
+import io.github.alelk.pws.domain.core.error.EntityKind
+import io.github.alelk.pws.domain.core.error.ValidationReason
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.core.ids.SongId
 import io.github.alelk.pws.domain.core.ids.SongNumberId
@@ -121,14 +123,16 @@ class UninstallBookUseCaseImplTest : FeatureSpec({
     scenario("refuses to uninstall a built-in (ASSET) book") {
       withDb { db ->
         seed(db, book1Source = BookInstallSource.ASSET)
-        uninstall(db, book1) shouldBe Either.Left(DeleteError.ValidationError("Cannot uninstall built-in book Book-1"))
+        val err = DomainError.Validation(ValidationReason.NotAllowed, "book", "Cannot uninstall built-in book Book-1")
+        uninstall(db, book1) shouldBe Either.Left(err)
         db.bookDao().getById(book1).shouldNotBeNull()  // nothing removed
       }
     }
 
     scenario("fails when the book is not installed") {
       withDb { db ->
-        uninstall(db, BookId.parse("Unknown")) shouldBe Either.Left(DeleteError.NotFound)
+        val missing = DomainError.NotFound(EntityKind.InstalledBook, "Unknown")
+        uninstall(db, BookId.parse("Unknown")) shouldBe Either.Left(missing)
       }
     }
   }

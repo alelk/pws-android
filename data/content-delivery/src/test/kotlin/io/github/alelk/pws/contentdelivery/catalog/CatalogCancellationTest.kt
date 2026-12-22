@@ -1,7 +1,7 @@
 package io.github.alelk.pws.contentdelivery.catalog
 
 import arrow.core.Either
-import io.github.alelk.pws.domain.core.error.ReadError
+import io.github.alelk.pws.domain.core.error.DomainError
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -59,7 +59,7 @@ class CatalogCancellationTest :
           maxAttempts = 1,
         )
         repo.getAvailableBooks().isLeft() shouldBe true
-        repo.getAvailableBooks().leftOrNull().shouldBeInstanceOf<ReadError.UnknownError>()
+        repo.getAvailableBooks().leftOrNull().shouldBeInstanceOf<DomainError.Infrastructure>()
       }
     }
   })

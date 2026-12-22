@@ -5,7 +5,7 @@ import io.github.alelk.pws.contentdelivery.catchingFailure
 import io.github.alelk.pws.domain.booklibrary.model.BookCatalogEntry
 import io.github.alelk.pws.domain.booklibrary.repository.BookCatalogRepository
 import io.github.alelk.pws.domain.core.Locale
-import io.github.alelk.pws.domain.core.error.ReadError
+import io.github.alelk.pws.domain.core.error.DomainError
 import io.github.alelk.pws.portable.serialization.CatalogSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
@@ -27,7 +27,7 @@ class BookCatalogRepositoryImpl(
     private val maxAttempts: Int = CATALOG_MAX_ATTEMPTS,
 ) : BookCatalogRepository {
 
-    override suspend fun getAvailableBooks(): Either<ReadError, List<BookCatalogEntry>> {
+    override suspend fun getAvailableBooks(): Either<DomainError, List<BookCatalogEntry>> {
         var lastError: Throwable? = null
         repeat(maxAttempts) { attempt ->
             if (attempt > 0) delay(5_000L * attempt)
@@ -65,7 +65,7 @@ class BookCatalogRepositoryImpl(
             )
         }
         Timber.e(lastError, "Failed to load catalog after $maxAttempts attempts")
-        return Either.Left(ReadError.UnknownError(lastError ?: Exception("unknown")))
+        return Either.Left(DomainError.Infrastructure("fetch catalog", lastError ?: Exception("unknown")))
     }
 
     // Bundle files are published under names like `{bookId}-{variant}-{version}.book.yaml.gz.enc`
