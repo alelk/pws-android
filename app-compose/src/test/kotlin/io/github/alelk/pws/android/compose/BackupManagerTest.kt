@@ -73,7 +73,7 @@ class BackupManagerTest :
     suspend fun seedBaseContent(db: PwsDatabase) {
       db.bookDao().insert(Arb.bookEntity(id = Arb.constant(bookId)).next(rs))
       db.bookStatisticDao().insert(BookStatisticEntity(id = bookId, priority = 0))
-      db.songDao().insert(
+      db.songDao().insertOrReplace(
         listOf(
           Arb.songEntity(id = Arb.constant(SongId(1L))).next(rs),
           Arb.songEntity(id = Arb.constant(SongId(2L))).next(rs),

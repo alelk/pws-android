@@ -64,7 +64,8 @@ class MigrateLegacyDatabaseFileTest : FeatureSpec({
    * would cascade-delete their song numbers, favorites and history.
    */
   suspend fun installBooks(db: PwsDatabase, books: List<BookMigrationData>) = db.withTransaction {
-    db.songDao().insert(books.flatMap { it.songs }.distinctBy { it.id }.filter { db.songDao().getById(it.id) == null })
+    val newSongs = books.flatMap { it.songs }.distinctBy { it.id }.filter { db.songDao().getById(it.id) == null }
+    db.songDao().insertOrReplace(newSongs)
     books.forEach { data ->
       db.bookDao().update(data.book)
       db.bookStatisticDao().upsert(data.bookStatistic)
