@@ -188,7 +188,10 @@ class BackupManagerTest :
           seedBaseContent(dest)
           val ds = dataStore(backgroundScope)
 
-          val backup = io.github.alelk.pws.portable.model.Backup(settings = mapOf("app-theme" to "not-a-theme"))
+          val backup = io.github.alelk.pws.portable.model.Backup(
+            metadata = io.github.alelk.pws.portable.model.Backup.Metadata(LocalDateTime(2026, 1, 1, 0, 0)),
+            settings = mapOf("app-theme" to "not-a-theme"),
+          )
           BackupManager(dest, ds).restoreBackup(backup)
 
           val stored = exportThemeOf(dest, ds)

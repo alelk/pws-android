@@ -28,7 +28,9 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
   val history = HistoryRepositoryImpl(db.historyDao(), db.songNumberDao())
   val favorites = FavoriteRepositoryImpl(db.favoriteDao())
   return BackupManager(
-    export = ExportBackupUseCase(favorites, songs, tags, songTags, statistics, history, settings, tx),
+    export = ExportBackupUseCase(
+      favorites, songs, tags, songTags, statistics, history, settings, tx, ExportMomentClock,
+    ),
     restore = RestoreBackupUseCase(
       SongNumberRepositoryImpl(db.songNumberDao()),
       songs,
@@ -43,4 +45,10 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
       tx,
     ),
   )
+}
+
+/** The export moment of these tests: the golden test pins the metadata itself. */
+@OptIn(kotlin.time.ExperimentalTime::class)
+private object ExportMomentClock : kotlin.time.Clock {
+  override fun now(): kotlin.time.Instant = kotlin.time.Instant.fromEpochMilliseconds(0)
 }

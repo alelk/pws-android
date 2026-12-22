@@ -53,7 +53,8 @@ class PendingRestoreAfterInstallTest :
             .build()
           val dsFile = File(ctx.filesDir, "ds-${UUID.randomUUID()}.preferences_pb")
           val backupManager = BackupManager(db, PreferenceDataStoreFactory.create(scope = backgroundScope) { dsFile })
-          val importer = BookImporterImpl(ImportBookBundleUseCase(BookContentWriterImpl(db, RoomTransactionRunner(db))))
+          val writer = BookContentWriterImpl(db, RoomTransactionRunner(db))
+          val importer = BookImporterImpl(ImportBookBundleUseCase(writer, ImportMomentClock))
           val books = BookObserveRepositoryImpl(db.bookDao())
           val installedBooks = InstalledBookRepositoryImpl(db.installedBookDao())
           val pending = PwsBackupAgent.pendingRestoreFile(ctx)
@@ -192,3 +193,9 @@ private val PENDING_RESTORE_GOLDEN: String =
   5 | Book-1 | 1 | 2026-01-02 11:00:00
   5 | Book-2 | 2 | 2026-01-02 10:00:00
   """.trimIndent()
+
+/** The install moment of this test: nothing reads it (the use case is tested in pws-core). */
+@OptIn(kotlin.time.ExperimentalTime::class)
+private object ImportMomentClock : kotlin.time.Clock {
+  override fun now(): kotlin.time.Instant = kotlin.time.Instant.fromEpochMilliseconds(0)
+}

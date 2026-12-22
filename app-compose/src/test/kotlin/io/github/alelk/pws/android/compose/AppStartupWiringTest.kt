@@ -116,6 +116,6 @@ class AppStartupWiringTest :
 private fun book() = InstalledBook(
   bookId = BookId.parse("book-1"),
   source = BookInstallSource.DOWNLOADED,
-  installedAt = 0,
+  installedAt = kotlin.time.Instant.fromEpochMilliseconds(0),
   bundleVersion = Version(1, 0),
 )

@@ -278,8 +278,8 @@ class BookImporterImplTest : FeatureSpec({
         importer.import(bundleOf(book2, listOf(songIn(book2, 1L, 7, Version(1, 0)))))
 
         db.favoriteDao().addToFavorites(SongNumberId(bookId, SongId(1L)))
-        db.historyDao().insert(HistoryEntity(SongNumberId(bookId, SongId(1L))))
-
+        val viewedAt = kotlinx.datetime.LocalDateTime(2026, 1, 1, 0, 0)
+        db.historyDao().insert(HistoryEntity(SongNumberId(bookId, SongId(1L)), accessTimestamp = viewedAt))
         // update Book-1 to a newer version (same id, same number → row left untouched)
         importer.import(bundleOf(bookId, listOf(song(1L, 1, Version(2, 0), lyric = "updated"))))
 

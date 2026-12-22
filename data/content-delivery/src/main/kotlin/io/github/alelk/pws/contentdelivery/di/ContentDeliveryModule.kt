@@ -57,7 +57,7 @@ fun contentDeliveryModule(
         )
     } bind BookCatalogRepository::class
 
-    single { ImportBookBundleUseCase(get<BookContentWriter>()) }
+    single { ImportBookBundleUseCase(get<BookContentWriter>(), get<kotlin.time.Clock>()) }
 
     single { BookImporterImpl(get<ImportBookBundleUseCase>()) }
 
