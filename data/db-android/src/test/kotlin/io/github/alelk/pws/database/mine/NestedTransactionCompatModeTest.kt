@@ -113,8 +113,7 @@ class NestedTransactionCompatModeTest :
             }
           }
 
-        // PENDING(11.1)
-        xscenario("L3: an outer Left leaves nothing, also the writes of a nested Right [PENDING(11.1)]")
+        scenario("L3: an outer Left leaves nothing, also the writes of a nested Right")
           .config(enabledOrReasonIf = enabled) {
             withDb(open) { db, runner ->
               val (outer, inner) = twoBooks()
@@ -133,8 +132,7 @@ class NestedTransactionCompatModeTest :
             }
           }
 
-        // PENDING(11.1)
-        xscenario("L3: an outer Left after a nested Left leaves nothing [PENDING(11.1)]")
+        scenario("L3: an outer Left after a nested Left leaves nothing")
           .config(enabledOrReasonIf = enabled) {
             withDb(open) { db, runner ->
               val (outer, inner) = twoBooks()
@@ -153,8 +151,7 @@ class NestedTransactionCompatModeTest :
             }
           }
 
-        // PENDING(11.1)
-        xscenario("L3: a nested exception caught by the outer block keeps the nested writes [PENDING(11.1)]")
+        scenario("L3: a nested exception caught by the outer block keeps the nested writes")
           .config(enabledOrReasonIf = enabled) {
             withDb(open) { db, runner ->
               val (outer, inner) = twoBooks()
