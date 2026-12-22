@@ -1,8 +1,8 @@
 ---
 name: ktor-api-contract
-description: Use when designing or modifying the HTTP API contract of a Ktor backend with a Kotlin Multiplatform client — contract-first DTOs in a shared KMP module (api:contract) with ONE declared JSON policy (ApiJson) and contract headers (ApiHeaders), Ktor @Resource-typed nested routes (no path strings, tenant from the token), <Verb><Noun>Request / …Dto naming, sealed DTOs with @JsonClassDiscriminator("type") and snake_case @SerialName, OptionalFieldDto for PATCH, client-generated ids with idempotent create replay (same id + same body = same answer, different body = 409) and a version field for CAS, ApiErrorDto with code + correlationId + details, error codes and details.reason as shared constants (ApiErrorCodes, ValidationReasons; screens never branch on message), enum values pinned as wire vocabulary, cursor pagination (PageDto with nextCursor), Domain↔DTO mapping that never throws (api:mapping), and a typed client (api:client, Either<ApiError, T>). Apply when adding any endpoint, DTO, error code or reason.
+description: Use when designing or modifying the HTTP API contract of a Ktor backend with a Kotlin Multiplatform client — contract-first DTOs in a shared KMP module (api:contract) with ONE declared JSON policy (ApiJson) and contract headers (ApiHeaders), Ktor @Resource-typed nested routes (no path strings, tenant from the token), VerbNounRequest / NounDto naming, sealed DTOs with @JsonClassDiscriminator("type") and snake_case @SerialName, OptionalFieldDto for PATCH, client-generated ids with idempotent create replay (same id + same body = same answer, different body = 409) and a version field for CAS, ApiErrorDto with code + correlationId + details, error codes and details.reason as shared constants (ApiErrorCodes, ValidationReasons; screens never branch on message), enum values pinned as wire vocabulary, cursor pagination (PageDto with nextCursor), Domain↔DTO mapping that never throws (api:mapping), and a typed client (api:client) returning Either with ApiError. Apply when adding any endpoint, DTO, error code or reason.
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   requires: "kotlin-project-layout, kotlin-clean-architecture, kmp-architecture"
   project-types: "ktor-server, full-stack-kmp-app"
 ---
@@ -60,6 +60,10 @@ cannot drift between them.
   `ValidationReasons`), read by server and client; the transport writes no literal code. A screen
   branches on `code` + `details.reason`, **never on `message`** (logs only)
   → [`references/error-format.md`](references/error-format.md).
+- ✅ **Shape the API by screens and intents**: a screen opens with one read (`?include=`), aggregates
+  and age rules are computed on the server, one user intent is one request and one transaction (batch
+  routes are all-or-nothing), a write answers with the full read view including allowed `actions`
+  → [`references/screen-shaped-api.md`](references/screen-shaped-api.md).
 - ✅ Enums travel as their stable string names; the client maps them back through `api:mapping`
   (the UI never compares wire strings). The values are **pinned** (`wire-vocabulary.txt`): renaming
   a constant changes wire, column and `CHECK` at once, so it must be red.
@@ -95,6 +99,7 @@ recipe: [`format-locks`](../format-locks/SKILL.md)).
 - [`references/idempotent-creates.md`](references/idempotent-creates.md) — client ids, replay semantics, one-time secrets, ledger keys, `version` vs `ETag`, `Idempotency-Key` as a seam.
 - [`references/pagination-envelope.md`](references/pagination-envelope.md) — cursor `PageDto`, `CursorPage`.
 - [`references/domain-dto-mapping.md`](references/domain-dto-mapping.md) — `toDto()` / `toCommand()` rules.
+- [`references/screen-shaped-api.md`](references/screen-shaped-api.md) — one read per screen, server aggregates, atomic commands and batches, full write echo, server `actions`.
 - [`references/typed-client.md`](references/typed-client.md) — client interfaces, `Either<ApiError,T>`, refresh.
 
 ## Apply this skill

@@ -1,0 +1,5 @@
+# Enum values on the wire: every domain enum api:mapping touches, values in declaration order.
+# Changing a line is a decision: the wire, the column and its CHECK change together. WireVocabularyTest pins it.
+ItemStatus: Pending, InProgress, Done, Cancelled
+MemberRole: Owner, Adult, Dependant
+Priority: Low, Medium, High

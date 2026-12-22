@@ -37,11 +37,11 @@ Rules of thumb:
 ## Adapters map exceptions narrowly
 
 ```kotlin
-internal inline fun <T> catchingDb(block: () -> T): Either<DomainError, T> =
+internal suspend inline fun <T> catchingDb(block: () -> T): Either<DomainError, T> =
     try { block().right() }
     catch (e: CancellationException) { throw e }                // cooperative cancellation
     catch (e: SQLException) {
-        TransactionManager.current().rollback()                   // clear the aborted PG transaction
+        markTransactionTainted()                                  // only the runner rolls back (exposed-postgres)
         DomainError.InfrastructureError(e.message ?: "SQL error", e::class.simpleName).left()
     }
 ```
@@ -49,7 +49,7 @@ internal inline fun <T> catchingDb(block: () -> T): Either<DomainError, T> =
 - Catch the **specific** technology exception (`SQLException`, `IOException`), never `Exception`
   inside an adapter — and always rethrow `CancellationException` first.
 - Map known SQLSTATEs to domain meaning: `23505` on the PK → `AlreadyExists`; on a named "race"
-  index → `Conflict` (retryable).
+  index → `Conflict` (retryable only where writers really race — not inside a tenant write gate).
 
 ## Transport maps every variant, exhaustively
 

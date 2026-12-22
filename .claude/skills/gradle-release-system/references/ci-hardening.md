@@ -164,6 +164,8 @@ Find the slow *step* first, then the slow thing inside it.
   `[timing] :path 42.3s EXECUTED` the moment a task over 10 s finishes (a job cut by its timeout still
   leaves them in the log), then the 25 slowest tasks, and appends the same table to the job summary.
   The outcome column answers "did the cache work": `FROM-CACHE` / `UP-TO-DATE` / `EXECUTED`.
+  In a composite build (`includeBuild`) the script is applied to every build and each listener sees the
+  whole tree: the template returns early when `gradle.parent != null`, otherwise the report prints twice.
   Limits: tasks overlap under `org.gradle.parallel`, so their sum exceeds the wall time; configuration
   and dependency downloads are not tasks (`--profile` shows them). Do not reach for a Gradle build
   scan on a restricted network — it is one more slow call to an external service.
@@ -213,6 +215,34 @@ The `release` job must not redo what `build` already did.
 - Verify, don't assume: in the release job's log the heavy tasks (`compile*`, `*Optimize`, `shadowJar`)
   should be `FROM-CACHE`/`UP-TO-DATE`. To see where time goes, run with `--profile` and upload
   `build/reports/profile` as an artifact.
+
+### A plugin's `Exec` task is not cacheable by default
+
+Symptom in the release job's log: the unoptimized `compile…KotlinWasmJs` is `FROM-CACHE`, yet the
+`…KotlinWasmJsOptimize` right after it is `EXECUTED` for 9-12 minutes — the same minutes the `build` job
+already paid. Kotlin's `BinaryenExec` (wasm-opt) is `@DisableCachingByDefault`, and so are `NodeJsExec` and
+`D8Exec`: Gradle caches a task only when its author vouches that every input is declared and the result is a
+function of them, and a task that runs an external program cannot vouch for that program. The annotation
+here carries no reason; the usual one is "the binary, its version and the platform are not tracked".
+
+The fix is [`templates/shared/wasm-opt-cache.gradle.kts.snippet`](../templates/shared/wasm-opt-cache.gradle.kts.snippet)
+(`outputs.cacheIf { true }`). It is only honest when the task declares what it reads, so check first:
+
+1. **Inputs and outputs are declared.** `javap -v` the task class from the plugin jar: `@InputFiles`/`@Input`
+   on the wasm, the arguments, the executable; `@OutputDirectory`. Whatever the program depends on that is
+   *not* declared (its version) must be added with `inputs.property(…)` — here the `executable` path is an
+   input and carries Binaryen's version, so nothing is missing.
+2. **The key is stable.** Run the task twice with `-Dorg.gradle.caching.debug=true --info` (clean the task's
+   own output between: `./gradlew clean<Task>`) and compare the `Build cache key for task … is <hash>` lines:
+   identical. The `Appending input … to build cache key` lines above it list what is in the key.
+   The key is computed *before* the program starts, so this works even in a memory-poor sandbox where
+   wasm-opt is OOM-killed (exit 137): you still get both hashes, only not the hit itself.
+3. **The hit happens where it matters.** After the first CI run the release job's log shows `…Optimize`
+   `FROM-CACHE`. Until then it is a prediction, not a result.
+
+What to know: the cache is the runner's local build cache (persistent Gradle User Home), the path of the
+program is in the key, so another home is a miss — never a stale hit; a crashed wasm-opt stores nothing; the
+release publishes the bytes the build job optimized, which is the point. Undo = delete the block.
 
 ## Secrets
 

@@ -73,6 +73,10 @@ abstract class TaskTimings : BuildService<BuildServiceParameters.None>, Operatio
 
 abstract class TaskTimingsPlugin @Inject constructor(private val registry: BuildEventsListenerRegistry) : Plugin<Gradle> {
     override fun apply(gradle: Gradle) {
+        // An init script is applied to every build of a composite (the root and each `includeBuild`, e.g. a
+        // convention-plugins build), and each one's listener is fed the tasks of the whole tree: without this
+        // line the report is printed once per build, identical.
+        if (gradle.parent != null) return
         val service = gradle.sharedServices.registerIfAbsent("taskTimings", TaskTimings::class.java) {}
         service.get().requested = gradle.startParameter.taskNames.joinToString(" ")
         registry.onTaskCompletion(service)

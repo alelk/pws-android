@@ -1,0 +1,701 @@
+name: Cleanup Old Package Versions
+
+# TEMPLATE (docker-app): adapt the two marked constants below (DEFAULT_PACKAGES, VARIANT_RE) to the
+# project. Reference: references/package-cleanup.md.
+#
+# Manual cleanup of old pre-release, optionally old release, and optionally unreferenced untagged
+# GHCR container package versions for this repository. By default stable release tags are never
+# deleted; set `min_releases_to_keep` (>= 1) to keep only the N newest releases and delete the rest.
+# The images may be published as several packages (e.g. `<repo>-server`, `<repo>-webapp`), so every
+# listed package is cleaned independently.
+#
+# Safety rules (always on):
+#   - releases/pre-releases are ranked by semantic version, not by build date, so rebuilding an old
+#     tag never makes it "the newest";
+#   - versions carrying a moving tag (`latest`, `latest-intel`, `stable`, ...) are never deleted and
+#     never count as a pre-release/release because of that tag alone;
+#   - versions with only signature/attestation tags (`sha256-<digest>.sig`) or tags that are not
+#     recognised as semver are never deleted;
+#   - untagged versions younger than 6 hours are never deleted (a publish may be in progress);
+#   - the run refuses to delete every tagged version of a package.
+# Always run with `dry_run: true` first to inspect what would be removed.
+on:
+  workflow_dispatch:
+    inputs:
+      package_names:
+        description: "Comma-separated GHCR package names. Empty - the DEFAULT_PACKAGES of the script"
+        required: false
+        default: ""
+        type: string
+      min_versions_to_keep:
+        description: "How many of the newest pre-releases (by semver) to keep"
+        required: true
+        default: 3
+        type: number
+      min_releases_to_keep:
+        description: "How many of the newest releases (by semver, at least 1) to keep; older releases are deleted. Empty - releases are never deleted"
+        required: false
+        default: ""
+        type: string
+      ignore_versions:
+        description: 'Regex for tags that must never be deleted (e.g. ^v?1\.2\.)'
+        required: false
+        default: ""
+        type: string
+      delete_untagged:
+        description: "Delete untagged versions (orphaned per-platform manifests) not referenced by any kept tag"
+        required: false
+        default: true
+        type: boolean
+      dry_run:
+        description: "Dry run - only print the plan, delete nothing"
+        required: false
+        default: true
+        type: boolean
+
+# Nothing by default: only the cleanup job gets `packages: write`.
+permissions: {}
+
+# docker-publish.yml has its own per-release group; the 6 h grace period for untagged versions
+# (below) is what protects a publish that runs concurrently with a cleanup.
+concurrency:
+  group: cleanup-packages
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: write
+
+    steps:
+      - name: Delete old GHCR container package versions
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PACKAGE_NAMES: ${{ inputs.package_names }}
+          MIN_TO_KEEP: ${{ inputs.min_versions_to_keep }}
+          MIN_RELEASES_TO_KEEP: ${{ inputs.min_releases_to_keep }}
+          IGNORE_PATTERN: ${{ inputs.ignore_versions }}
+          DELETE_UNTAGGED: ${{ inputs.delete_untagged }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REGISTRY_TOKEN: ${{ secrets.PACKAGES_PAT || secrets.GITHUB_TOKEN }}
+        with:
+          github-token: ${{ secrets.PACKAGES_PAT || secrets.GITHUB_TOKEN }}
+          script: |
+            const owner = context.repo.owner;
+            const ownerLc = owner.toLowerCase();
+            const repoName = context.repo.repo.toLowerCase();
+            const packageNamesInput = (process.env.PACKAGE_NAMES || '').trim();
+            // CUSTOMISE: the GHCR packages (one per image) cleaned when `package_names` is empty.
+            const DEFAULT_PACKAGES = [`${repoName}-server`, `${repoName}-webapp`];
+            const pkgNames = [...new Set(
+              packageNamesInput
+                ? packageNamesInput.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+                : DEFAULT_PACKAGES
+            )];
+            const minToKeepInput = (process.env.MIN_TO_KEEP || '').trim();
+            const minReleasesInput = (process.env.MIN_RELEASES_TO_KEEP || '').trim();
+            const pruneReleases = minReleasesInput !== '';
+            const ignoreInput = (process.env.IGNORE_PATTERN || '').trim();
+            const deleteUntagged = process.env.DELETE_UNTAGGED === 'true';
+            const dryRun = process.env.DRY_RUN !== 'false';
+            const registryToken = process.env.REGISTRY_TOKEN;
+
+            // Untagged versions younger than this are never deleted: a publish may still be pushing them.
+            const UNTAGGED_GRACE_MS = 6 * 60 * 60 * 1000;
+            // Cap of plan lines per package in the job summary (the full list is always in the log).
+            const MAX_SUMMARY_LINES = 300;
+
+            // ── Input validation (strict: no Number('') === 0, no Number('0x10') === 16) ──
+            if (pkgNames.length === 0 || !pkgNames.every((p) => /^[a-z0-9][a-z0-9._-]*$/.test(p))) {
+              core.setFailed(`package_names must be a comma-separated list of valid package names, got: ${packageNamesInput}`);
+              return;
+            }
+
+            if (!/^\d+$/.test(minToKeepInput)) {
+              core.setFailed(`min_versions_to_keep must be a non-negative integer, got: '${minToKeepInput}'`);
+              return;
+            }
+            const minToKeep = Number(minToKeepInput);
+
+            if (pruneReleases && !/^[1-9]\d*$/.test(minReleasesInput)) {
+              core.setFailed(`min_releases_to_keep must be an integer >= 1 or empty, got: '${minReleasesInput}'`);
+              return;
+            }
+            const minReleasesToKeep = pruneReleases ? Number(minReleasesInput) : null;
+
+            let ignoreRegex = null;
+            if (ignoreInput) {
+              try {
+                ignoreRegex = new RegExp(ignoreInput);
+              } catch (err) {
+                core.setFailed(`ignore_versions is not a valid regular expression: ${err.message}`);
+                return;
+              }
+            }
+
+            // ── Tag classification ──────────────────────────────────────
+            // Image variants of one release (`v1.2.3`, `v1.2.3-intel`, `1.2.3`, ...) are separate package versions
+            // but ONE release: they share a key (semver without leading `v` and without variant suffix).
+            // CUSTOMISE: image-variant suffixes (GPU/arch builds); `(?!)` never matches, use it if there are none.
+            const VARIANT_RE = /-(?:intel)$/i;
+            // Tags that float between builds: they must never decide whether a version is a release.
+            const MOVING_TAG_RE = /^(?:latest|stable|edge|nightly)(?:-[a-z0-9]+)?$/i;
+            // cosign / buildx attachments: `sha256-<64 hex>[.sig|.att|.sbom]`.
+            const ATTESTATION_TAG_RE = /^sha256-[0-9a-f]{64}(?:\.[a-z0-9]+)?$/i;
+            const PRERELEASE_ID_RE = /^(?:rc|alpha|beta|snapshot|dev|preview)(?=$|[.\d-])/i;
+            const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9a-z]+(?:[.-][0-9a-z]+)*))?$/i;
+
+            // kind: release | prerelease | moving | attestation | other
+            const parseTag = (tag) => {
+              if (ATTESTATION_TAG_RE.test(tag)) return { kind: 'attestation' };
+              if (MOVING_TAG_RE.test(tag)) return { kind: 'moving' };
+              const m = tag.replace(VARIANT_RE, '').match(SEMVER_RE);
+              if (!m) return { kind: 'other' };
+              const pre = m[4] ? m[4].toLowerCase() : null;
+              if (pre !== null && !PRERELEASE_ID_RE.test(pre)) return { kind: 'other' };
+              const core3 = [Number(m[1]), Number(m[2]), Number(m[3])];
+              return {
+                kind: pre === null ? 'release' : 'prerelease',
+                key: `${core3.join('.')}${pre === null ? '' : `-${pre}`}`,
+                semver: { core: core3, pre },
+              };
+            };
+
+            // Semver ordering (a < 0 means a is older than b); numeric pre-release identifiers compare numerically.
+            const compareSemver = (a, b) => {
+              for (let i = 0; i < 3; i++) {
+                if (a.core[i] !== b.core[i]) return a.core[i] - b.core[i];
+              }
+              if (a.pre === b.pre) return 0;
+              if (a.pre === null) return 1;
+              if (b.pre === null) return -1;
+              const ap = a.pre.split('.');
+              const bp = b.pre.split('.');
+              for (let i = 0; i < Math.max(ap.length, bp.length); i++) {
+                if (ap[i] === undefined) return -1;
+                if (bp[i] === undefined) return 1;
+                const an = /^\d+$/.test(ap[i]);
+                const bn = /^\d+$/.test(bp[i]);
+                if (an && bn) {
+                  const d = Number(ap[i]) - Number(bp[i]);
+                  if (d !== 0) return d;
+                } else if (an) {
+                  return -1;
+                } else if (bn) {
+                  return 1;
+                } else if (ap[i] !== bp[i]) {
+                  return ap[i] < bp[i] ? -1 : 1;
+                }
+              }
+              return 0;
+            };
+
+            // Describes one tagged package version:
+            //   kind    — release | prerelease | protected (no semver identity, always kept)
+            //   key     — release key (shared by image variants), for release/prerelease
+            //   pins    — why the version must not be deleted: ignore | moving | unknown
+            const classifyVersion = (v) => {
+              const tags = v.metadata.container.tags;
+              const parsed = tags.map(parseTag);
+              const pins = new Set();
+              if (ignoreRegex && tags.some((t) => ignoreRegex.test(t))) pins.add('ignore');
+              if (parsed.some((p) => p.kind === 'other')) pins.add('unknown');
+              if (parsed.some((p) => p.kind === 'moving')) pins.add('moving');
+              const rel = parsed.find((p) => p.kind === 'release');
+              const pre = parsed.find((p) => p.kind === 'prerelease');
+              const id = rel ?? pre;
+              if (!id) {
+                // Only moving / attestation tags: nothing to rank, never delete.
+                if (pins.size === 0) pins.add('unknown');
+                return { v, kind: 'protected', pins };
+              }
+              return { v, kind: rel ? 'release' : 'prerelease', key: id.key, semver: id.semver, pins };
+            };
+
+            // Groups versions of one kind by release key and picks the keys to keep:
+            //   - groups pinned by `ignore_versions` or unknown tags: kept, do not use up slots;
+            //   - the newest `n` other groups by semver (all of them if n === null);
+            //   - groups carrying a moving tag (e.g. `latest`): kept even if older than that.
+            const selectKeptKeys = (items, n) => {
+              const groups = new Map();
+              for (const it of items) {
+                let g = groups.get(it.key);
+                if (!g) {
+                  g = { semver: it.semver, pins: new Set() };
+                  groups.set(it.key, g);
+                }
+                for (const p of it.pins) g.pins.add(p);
+              }
+              const keep = new Set();
+              const ranked = [];
+              for (const [key, g] of groups) {
+                if (n === null || g.pins.has('ignore') || g.pins.has('unknown')) keep.add(key);
+                else ranked.push([key, g]);
+              }
+              ranked.sort((a, b) => compareSemver(b[1].semver, a[1].semver));
+              ranked.slice(0, n ?? 0).forEach(([key]) => keep.add(key));
+              for (const [key, g] of ranked) {
+                if (g.pins.has('moving')) keep.add(key);
+              }
+              const sortedKeys = [...groups.keys()].sort((a, b) => compareSemver(groups.get(b).semver, groups.get(a).semver));
+              return { keep, sortedKeys };
+            };
+
+            const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const errText = (err) => (err && err.status ? `${err.status} ${err.message}` : String(err?.message ?? err));
+            const escapeHtml = (s) =>
+              String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+            console.log('='.repeat(60));
+            console.log(`Packages          : ${pkgNames.map((p) => `ghcr.io/${ownerLc}/${p}`).join(', ')}`);
+            console.log(`Min keep (pre)    : ${minToKeep}`);
+            console.log(`Min keep (release): ${pruneReleases ? minReleasesToKeep : '(all releases kept)'}`);
+            console.log(`Ignore pattern    : ${ignoreInput || '(none)'}`);
+            console.log(`Delete untagged   : ${deleteUntagged}`);
+            console.log(`Dry run           : ${dryRun}`);
+            console.log('='.repeat(60));
+
+            // ── GitHub Packages API helpers ─────────────────────────────
+            // A real version always has a numeric `id` and a `name` (digest); anything else is not a version.
+            const isVersion = (v) => v && typeof v === 'object' && v.id !== undefined && typeof v.name === 'string';
+
+            async function listVersions(pkgName) {
+              const base = { package_type: 'container', package_name: pkgName, per_page: 100 };
+              let result;
+              let isOrg = false;
+              try {
+                result = await github.paginate(
+                  github.rest.packages.getAllPackageVersionsForPackageOwnedByUser,
+                  { username: owner, ...base }
+                );
+              } catch (userErr) {
+                isOrg = true;
+                try {
+                  result = await github.paginate(
+                    github.rest.packages.getAllPackageVersionsForAPackageOwnedByOrg,
+                    { org: owner, ...base }
+                  );
+                } catch (orgErr) {
+                  throw new Error(
+                    `Failed to list versions for ${owner}/${pkgName}: package not found or no access ` +
+                    `(user: ${errText(userErr)}; org: ${errText(orgErr)})`
+                  );
+                }
+              }
+              if (!Array.isArray(result) || !result.every(isVersion)) {
+                throw new Error(
+                  `Unexpected response while listing versions for ${owner}/${pkgName}: ` +
+                  `package not found or token has no access (${JSON.stringify(result)?.slice(0, 200)})`
+                );
+              }
+              return { versions: result, isOrg };
+            }
+
+            // Retries rate limiting (403/429) and server errors (5xx) with backoff; everything else fails at once.
+            async function withRetry(fn) {
+              const maxAttempts = 4;
+              for (let attempt = 1; ; attempt++) {
+                try {
+                  return await fn();
+                } catch (err) {
+                  const status = err.status;
+                  const headers = err.response?.headers ?? {};
+                  const rateLimited = status === 429 || (status === 403 && (headers['retry-after'] || headers['x-ratelimit-remaining'] === '0'));
+                  const serverError = typeof status === 'number' && status >= 500;
+                  if (attempt >= maxAttempts || !(rateLimited || serverError)) throw err;
+                  let waitMs = 2000 * 2 ** (attempt - 1);
+                  if (headers['retry-after']) waitMs = Number(headers['retry-after']) * 1000;
+                  else if (rateLimited && headers['x-ratelimit-reset']) waitMs = Number(headers['x-ratelimit-reset']) * 1000 - Date.now();
+                  waitMs = Math.min(Math.max(Number.isFinite(waitMs) ? waitMs : 60000, 1000), 120000);
+                  console.log(`    … ${errText(err)}; retry ${attempt}/${maxAttempts - 1} in ${Math.round(waitMs / 1000)}s`);
+                  await sleep(waitMs);
+                }
+              }
+            }
+
+            // Returns true if the version was deleted now, false if it was already gone.
+            async function deleteVersion(pkg, versionId, label) {
+              try {
+                await withRetry(() => (pkg.isOrg
+                  ? github.rest.packages.deletePackageVersionForOrg({
+                      org: owner,
+                      package_type: 'container',
+                      package_name: pkg.name,
+                      package_version_id: versionId,
+                    })
+                  : github.rest.packages.deletePackageVersionForUser({
+                      username: owner,
+                      package_type: 'container',
+                      package_name: pkg.name,
+                      package_version_id: versionId,
+                    })));
+              } catch (err) {
+                if (err.status === 404) {
+                  console.log(`    ✓ already gone  ${label}`);
+                  return false;
+                }
+                throw err;
+              }
+              console.log(`    ✗ deleted  ${label}`);
+              return true;
+            }
+
+            // ── GHCR Registry v2 helpers ────────────────────────────────
+            // One registry client per package: bearer token (refreshed once on 401) + manifest cache.
+            const MANIFEST_ACCEPT = [
+              'application/vnd.oci.image.index.v1+json',
+              'application/vnd.docker.distribution.manifest.list.v2+json',
+              'application/vnd.oci.image.manifest.v1+json',
+              'application/vnd.docker.distribution.manifest.v2+json',
+            ].join(', ');
+
+            function makeRegistry(pkgName) {
+              const repoPath = `${ownerLc}/${pkgName}`;
+              const manifests = new Map();
+              let token = null;
+
+              async function refreshToken() {
+                const url = `https://ghcr.io/token?service=ghcr.io&scope=repository:${encodeURIComponent(repoPath)}:pull`;
+                const basic = Buffer.from(`${context.actor}:${registryToken}`).toString('base64');
+                const res = await fetch(url, {
+                  headers: { Authorization: `Basic ${basic}` },
+                  signal: AbortSignal.timeout(30000),
+                });
+                if (!res.ok) {
+                  throw new Error(`GHCR token exchange failed: ${res.status} ${res.statusText}`);
+                }
+                const body = await res.json();
+                if (!body.token) {
+                  throw new Error('GHCR token response did not include a token');
+                }
+                token = body.token;
+              }
+
+              async function request(url) {
+                if (!token) await refreshToken();
+                for (let attempt = 0; ; attempt++) {
+                  const res = await withRetry(async () => {
+                    const r = await fetch(url, {
+                      headers: { Authorization: `Bearer ${token}`, Accept: MANIFEST_ACCEPT },
+                      signal: AbortSignal.timeout(30000),
+                    });
+                    if (r.status === 429 || r.status >= 500) {
+                      const e = new Error(`${r.status} ${r.statusText}`);
+                      e.status = r.status;
+                      e.response = { headers: { 'retry-after': r.headers.get('retry-after') } };
+                      throw e;
+                    }
+                    return r;
+                  });
+                  if (res.status === 401 && attempt === 0) {
+                    await refreshToken();
+                    continue;
+                  }
+                  return res;
+                }
+              }
+
+              // Manifest JSON plus its exact size in bytes (the stored blob is the served body).
+              async function getManifest(digest) {
+                if (manifests.has(digest)) return manifests.get(digest);
+                const res = await request(`https://ghcr.io/v2/${repoPath}/manifests/${digest}`);
+                if (!res.ok) {
+                  throw new Error(`Manifest fetch failed for ${digest}: ${res.status} ${res.statusText}`);
+                }
+                const text = await res.text();
+                const entry = { manifest: JSON.parse(text), size: Buffer.byteLength(text) };
+                manifests.set(digest, entry);
+                return entry;
+              }
+
+              // Adds every blob of an image or index (manifests at all depths, configs, layers) to `into`: digest -> bytes.
+              async function collectBlobs(digest, into) {
+                if (into.has(digest)) return into;
+                const { manifest, size } = await getManifest(digest);
+                into.set(digest, size);
+                const sizeOf = (d) => (Number.isFinite(d?.size) ? d.size : 0);
+                if (manifest.config?.digest) into.set(manifest.config.digest, sizeOf(manifest.config));
+                for (const l of manifest.layers ?? []) {
+                  if (l.digest) into.set(l.digest, sizeOf(l));
+                }
+                for (const m of manifest.manifests ?? []) {
+                  if (m.digest) await collectBlobs(m.digest, into);
+                }
+                return into;
+              }
+
+              return { collectBlobs };
+            }
+
+            const formatBytes = (n) => {
+              const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+              let i = 0;
+              let x = n;
+              while (x >= 1024 && i < units.length - 1) {
+                x /= 1024;
+                i++;
+              }
+              return `${x.toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+            };
+
+            const tagsOf = (v) => v.metadata.container.tags.join(', ');
+
+            // ── Per-package cleanup ─────────────────────────────────────
+            // Returns the plan/outcome of one package (also used for the job summary).
+            async function cleanupPackage(pkgName) {
+              console.log(`\n${'#'.repeat(60)}\nPackage: ghcr.io/${ownerLc}/${pkgName}\n${'#'.repeat(60)}`);
+
+              const { versions, isOrg } = await listVersions(pkgName);
+              const pkg = { name: pkgName, isOrg };
+              // newest first (display order only; ranking below uses semver)
+              versions.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+              const taggedVersions = [];
+              const untaggedVersions = [];
+              for (const v of versions) {
+                const tags = v.metadata?.container?.tags ?? [];
+                if (tags.length > 0) {
+                  v.metadata = { ...v.metadata, container: { ...v.metadata?.container, tags } };
+                  taggedVersions.push(v);
+                } else {
+                  untaggedVersions.push(v);
+                }
+              }
+
+              console.log(
+                `\nFound ${versions.length} version(s): ${taggedVersions.length} tagged, ${untaggedVersions.length} untagged.\n`
+              );
+
+              // Classify tagged versions (see the header of this file for the rules).
+              const items = taggedVersions.map(classifyVersion);
+              const releases = items.filter((it) => it.kind === 'release');
+              const preReleases = items.filter((it) => it.kind === 'prerelease');
+              const releaseSel = selectKeptKeys(releases, pruneReleases ? minReleasesToKeep : null);
+              const preSel = selectKeptKeys(preReleases, minToKeep);
+
+              const keptTagged = [];
+              const taggedToDelete = [];
+              for (const it of items) {
+                const keepIt =
+                  it.kind === 'protected' ||
+                  (it.kind === 'release' && releaseSel.keep.has(it.key)) ||
+                  (it.kind === 'prerelease' && preSel.keep.has(it.key));
+                (keepIt ? keptTagged : taggedToDelete).push(it.v);
+              }
+
+              const keyList = (sel, keys) => keys.map((k) => `${k}${sel.keep.has(k) ? '' : ' (delete)'}`).join(', ') || '-';
+              console.log(`Releases (newest first)    : ${keyList(releaseSel, releaseSel.sortedKeys)}`);
+              console.log(`Pre-releases (newest first): ${keyList(preSel, preSel.sortedKeys)}`);
+              const pinned = items.filter((it) => it.pins.size > 0);
+              if (pinned.length > 0) {
+                console.log(`Pinned versions (never deleted):`);
+                for (const it of pinned) {
+                  console.log(`    [${tagsOf(it.v)}]  ${[...it.pins].join('+')}`);
+                }
+              }
+
+              if (taggedToDelete.length > 0 && keptTagged.length === 0) {
+                throw new Error(`Refusing to delete every tagged version of ${pkgName} (${taggedToDelete.length}); check the inputs.`);
+              }
+
+              // Registry inspection: every kept version's blobs (incl. children of multi-arch indexes) are
+              // protected. Untagged versions that are not part of a kept image are orphans. Fail-closed:
+              // if the kept manifests cannot be inspected, untagged versions are not deleted.
+              const registry = makeRegistry(pkgName);
+              const keptBlobs = new Map();
+              let untaggedToDelete = [];
+              let untaggedSkippedReason = null;
+              let sizeError = null;
+              let inspected = false;
+
+              try {
+                for (const v of keptTagged) {
+                  await registry.collectBlobs(v.name, keptBlobs);
+                }
+                inspected = true;
+                console.log(`\nProtected ${keptBlobs.size} blob/manifest digest(s) referenced by ${keptTagged.length} kept tagged version(s).`);
+              } catch (err) {
+                sizeError = errText(err);
+                if (deleteUntagged) {
+                  untaggedSkippedReason = sizeError;
+                  core.warning(`Skipping untagged cleanup of ${pkgName} (fail-closed): kept manifests could not be verified: ${sizeError}`);
+                }
+              }
+
+              if (inspected && deleteUntagged) {
+                untaggedToDelete = untaggedVersions.filter((v) => {
+                  const age = Date.now() - Date.parse(v.created_at);
+                  return Number.isFinite(age) && age >= UNTAGGED_GRACE_MS && !keptBlobs.has(v.name);
+                });
+              }
+
+              // Pre-compute blobs while manifests still exist: a blob is freed only if no kept version uses it.
+              let blobsOf = null;
+              if (inspected) {
+                try {
+                  const keptUntagged = untaggedVersions.filter((v) => !untaggedToDelete.includes(v));
+                  const kept = new Map(keptBlobs);
+                  for (const v of keptUntagged) {
+                    await registry.collectBlobs(v.name, kept);
+                  }
+                  const perVersion = new Map();
+                  for (const v of [...taggedToDelete, ...untaggedToDelete]) {
+                    perVersion.set(v.id, await registry.collectBlobs(v.name, new Map()));
+                  }
+                  blobsOf = { perVersion, kept };
+                } catch (err) {
+                  sizeError = errText(err);
+                  core.warning(`Could not compute freed size for ${pkgName}: ${sizeError}`);
+                }
+              }
+
+              // Report plan
+              const planLines = [];
+              console.log(`\nTagged versions (releases/pre-releases) to delete: ${taggedToDelete.length}`);
+              for (const v of taggedToDelete) {
+                const line = `[${tagsOf(v)}]  ${v.name}  created: ${v.created_at}`;
+                planLines.push(line);
+                console.log(`    ${line}`);
+              }
+
+              if (deleteUntagged) {
+                if (untaggedSkippedReason) {
+                  console.log(`\nUntagged versions: skipped (${untaggedSkippedReason})`);
+                } else {
+                  const young = untaggedVersions.filter((v) => !untaggedToDelete.includes(v) && !keptBlobs.has(v.name)).length;
+                  console.log(`\nUnreferenced untagged versions to delete: ${untaggedToDelete.length}` +
+                    (young > 0 ? ` (${young} more younger than 6 h are left alone)` : ''));
+                  for (const v of untaggedToDelete) {
+                    const line = `(untagged)  ${v.name}  created: ${v.created_at}`;
+                    planLines.push(line);
+                    console.log(`    ${line}`);
+                  }
+                }
+              }
+
+              // Delete tagged versions FIRST, then unreferenced untagged child manifests.
+              const planned = taggedToDelete.length + untaggedToDelete.length;
+              let deleted = 0;
+              const deletedIds = new Set();
+
+              if (!dryRun && planned > 0) {
+                console.log('\nDeleting...');
+                const jobs = [
+                  ...taggedToDelete.map((v) => ({ v, label: `[${tagsOf(v)}] (${v.name})` })),
+                  ...untaggedToDelete.map((v) => ({ v, label: `(untagged) ${v.name}` })),
+                ];
+                for (const { v, label } of jobs) {
+                  try {
+                    await deleteVersion(pkg, v.id, label);
+                    deleted++;
+                    deletedIds.add(v.id);
+                  } catch (err) {
+                    console.error(`    ✗ FAILED to delete ${label}: ${errText(err)}`);
+                  }
+                  await sleep(250);
+                }
+              }
+
+              // Freed bytes: blobs of deleted versions (planned ones in dry run) not used by any kept version.
+              let freedBytes = null;
+              if (blobsOf) {
+                const freedBlobs = new Map();
+                for (const v of [...taggedToDelete, ...untaggedToDelete]) {
+                  if (!dryRun && !deletedIds.has(v.id)) continue;
+                  for (const [d, s] of blobsOf.perVersion.get(v.id)) {
+                    if (!blobsOf.kept.has(d)) freedBlobs.set(d, s);
+                  }
+                }
+                freedBytes = 0;
+                for (const s of freedBlobs.values()) freedBytes += s;
+                console.log(`\n${dryRun ? 'Would free' : 'Freed'}: ${formatBytes(freedBytes)} (${freedBytes} bytes)`);
+              } else {
+                console.log(`\nFreed size: unknown (${sizeError})`);
+              }
+
+              return { name: pkgName, planned, deleted, freedBytes, keptVersions: keptTagged.length, planLines };
+            }
+
+            // ── Main ────────────────────────────────────────────────────
+            let totalToDelete = 0;
+            let totalDeleted = 0;
+            const failedPackages = [];
+            const results = [];
+
+            for (const pkgName of pkgNames) {
+              try {
+                const r = await cleanupPackage(pkgName);
+                results.push(r);
+                totalToDelete += r.planned;
+                totalDeleted += r.deleted;
+              } catch (err) {
+                failedPackages.push({ name: pkgName, message: errText(err) });
+                console.error(`\n✗ Package ${pkgName} skipped: ${errText(err)}`);
+              }
+            }
+
+            console.log('\n' + '='.repeat(60));
+            if (dryRun) {
+              console.log(`Dry run complete. Would delete ${totalToDelete} version(s). No changes made.`);
+            } else {
+              console.log(`Done. Deleted ${totalDeleted} / ${totalToDelete} version(s).`);
+              if (totalDeleted < totalToDelete) {
+                core.setFailed(`Failed to delete ${totalToDelete - totalDeleted} version(s).`);
+              }
+            }
+            if (failedPackages.length > 0) {
+              core.setFailed(`Could not process package(s): ${failedPackages.map((f) => f.name).join(', ')}`);
+            }
+
+            // ── Report (job summary) ────────────────────────────────────
+            const known = results.filter((r) => r.freedBytes !== null);
+            const totalFreed = known.reduce((sum, r) => sum + r.freedBytes, 0);
+            const unknownNote = known.length < results.length ? ' (+ unknown for some packages)' : '';
+            const freedLabel = dryRun ? 'Would free' : 'Freed';
+            console.log(`${freedLabel} in total: ${formatBytes(totalFreed)}${unknownNote}`);
+
+            try {
+              const cell = (text) => ({ data: escapeHtml(text) });
+              const summary = core.summary
+                .addHeading(`GHCR cleanup ${dryRun ? '(dry run)' : ''}`.trim(), 2)
+                .addTable([
+                  [
+                    { data: 'Package', header: true },
+                    { data: 'Kept tagged', header: true },
+                    { data: dryRun ? 'To delete' : 'Deleted', header: true },
+                    { data: dryRun ? 'Would free' : 'Freed', header: true },
+                  ],
+                  ...results.map((r) => [
+                    cell(`${ownerLc}/${r.name}`),
+                    cell(r.keptVersions),
+                    cell(dryRun ? r.planned : `${r.deleted} / ${r.planned}`),
+                    cell(r.freedBytes === null ? 'unknown' : formatBytes(r.freedBytes)),
+                  ]),
+                  ...failedPackages.map((f) => [
+                    cell(`${ownerLc}/${f.name}`),
+                    cell('-'),
+                    cell('-'),
+                    cell(`FAILED: ${f.message.slice(0, 200)}`),
+                  ]),
+                  [
+                    { data: '<b>Total</b>' },
+                    cell(''),
+                    cell(dryRun ? totalToDelete : `${totalDeleted} / ${totalToDelete}`),
+                    { data: `<b>${escapeHtml(formatBytes(totalFreed))}</b>${escapeHtml(unknownNote)}` },
+                  ],
+                ]);
+              for (const r of results) {
+                if (r.planLines.length === 0) continue;
+                const shown = r.planLines.slice(0, MAX_SUMMARY_LINES);
+                const more = r.planLines.length > shown.length ? `\n… and ${r.planLines.length - shown.length} more` : '';
+                summary.addDetails(
+                  `${ownerLc}/${r.name}: ${dryRun ? 'planned' : 'processed'} versions`,
+                  `<pre>${escapeHtml(shown.join('\n') + more)}</pre>`
+                );
+              }
+              await summary.write();
+            } catch (err) {
+              core.warning(`Could not write the job summary: ${errText(err)}`);
+            }

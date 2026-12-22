@@ -17,9 +17,10 @@ features/src/commonMain/kotlin/<pkg>/features/
 ├── <screen>/                   one package per screen family: board/ today/ task/ goal/ …
 │   ├── XxxScreen.kt            XxxEntry (acquire, collect, effects) + XxxContent (pure)
 │   ├── XxxViewModel.kt         StateFlow<XxxUiState>; no Compose imports
-│   ├── XxxScreenModel.kt       DTO → screen model mapping when drawing needs translation
-│   └── XxxStore.kt             session-scoped cache shared by several screens (if any)
-├── common/                     Async, FeatureViewModel, client ids
+│   ├── XxxScreenModel.kt       what the screen derives from models (never from DTOs)
+│   └── XxxStore.kt             session-scoped owner of this server data and its commands
+├── model/                      typed models + their one mapper per DTO (XxxMapping.kt)
+├── common/                     Request, Async, FeatureViewModel, client ids
 ├── session/                    ClientSession, session-level stores
 ├── platform/                   interfaces the shells implement (storage, history, media, clipboard)
 ├── error/                      ApiError → string resource

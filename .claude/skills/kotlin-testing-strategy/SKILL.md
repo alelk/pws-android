@@ -1,8 +1,8 @@
 ---
 name: kotlin-testing-strategy
-description: Use when deciding what to test and how in a Kotlin (KMP) + Ktor + PostgreSQL project — the pyramid (domain use-cases on fakes in commonTest, repositories on Testcontainers with real RLS, routes via testApplication, a few end-to-end flows), fakes that honour port contracts, object mothers and TestClock, Kotest FunSpec on the JVM, and the special test forms that catch defects unit tests cannot — N concurrent requests through the route, a counter that triggers through HTTP, refusal before reading an upload, SQL predicate == domain predicate parity, partial-failure retries, real-byte fixtures, adversarial AI inputs, a wall walk sending one principal's token to every route of another over the live routing tree, fault injection by a database trigger (fail-open side effects), "a refusal after a write leaves no row", an erasure census over pg_catalog — plus guard / lock / pair (a stranger refused, one's own not), proving each test red on a broken implementation, and "bug → failing test first".
+description: Use when deciding what to test and how in a Kotlin (KMP) + Ktor + PostgreSQL project — the pyramid (domain use-cases on fakes in commonTest, repositories on Testcontainers with real RLS, routes via testApplication, a few end-to-end flows), fakes that honour port contracts, object mothers and TestClock, Kotest FunSpec on the JVM, and the special test forms that catch defects unit tests cannot — N concurrent requests through the route, a counter that triggers through HTTP, refusal before reading an upload, SQL predicate == domain predicate parity, partial-failure retries, real-byte fixtures, adversarial AI inputs, a wall walk sending one principal's token to every route of another over the live routing tree, fault injection by a database trigger (fail-open side effects), "a refusal after a write leaves no row", an erasure census over pg_catalog, rights parity over a combination generator (projection == use-case guard), history-cost tests (1 year vs 3 years: equal statement counts; fakes recording port arguments to prove read windows), whole-request replay and event-time consumer tests — plus guard / lock / pair (a stranger refused, one's own not), proving each test red on a broken implementation, and "bug → failing test first".
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
   requires: "kotlin-domain-modeling, exposed-postgres, ktor-backend"
   project-types: "any-kotlin-project-with-business-logic"
 ---
@@ -65,6 +65,11 @@ Everything runs in `./gradlew build`. Docker is a CI requirement, not an option.
 | a side effect that must never block the action (audit, metrics) | **fault injection by a DB trigger**: the real adapter fails; same answers, action stood, `ERROR` logged — plus the pair with it working |
 | a use-case that writes, then may refuse                | **refusal after a write** on the real DB: nothing it wrote stays          |
 | deleting a tenant / a person's data                   | **census over `pg_catalog`**: a fixture fills every tenant table; afterwards no id is in any uuid/text/json column; the neighbour is unchanged |
+| one rule decided in two places (client `actions` projection and the use-case guard) | **parity over a combination generator**: status × mode × viewer relation × role × price × roster × deadline; allowed by the projection ⇔ not refused by the use-case on fakes; actions without own use-case in an exceptions map with a reason |
+| a hot read (board, streak, materialisation, relay pass) | **history costs nothing**: two fixtures of one tenant, 1 year and 3 years of daily history → equal statement counts; on the domain side, fakes **record port arguments** and the test asserts the window (no date before `today − window`, no more than `N` queue items) |
+| a background pass over N items                        | **reads constant in N**: the pass with 1 item and with 4 items makes the same number of reads (writes may grow) |
+| a create with a client id / a replayable command      | the same id with **each** defining field changed → `Conflict`; an exact replay → same answer, no events; a terminal command replayed by the same actor → current state |
+| a consumer that decides by an event (notification kind, recipients) | the aggregate moves on (reopened, resubmitted) **before** the consumer runs: the first row still gets the answer for its own event |
 
 Details and code → [`references/special-forms.md`](references/special-forms.md); the last four
 → [`references/security-boundaries.md`](references/security-boundaries.md).

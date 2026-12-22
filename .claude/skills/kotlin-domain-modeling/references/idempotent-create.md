@@ -22,7 +22,7 @@ If the client assigns it, the retry is recognisable: same id → same answer.
 
 ```kotlin
 internal suspend fun <T> Raise<DomainError>.insertOrExisting(
-    entity: String,
+    entity: EntityKind,          // closed enum, see either-error-handling.md
     id: String,
     reread: suspend () -> Either<DomainError, T?>,
     sameRequest: (T) -> Boolean,
@@ -34,14 +34,18 @@ internal suspend fun <T> Raise<DomainError>.insertOrExisting(
 }
 ```
 
-Usage:
+Usage — compare the **whole normalised request**, one expression:
 
 ```kotlin
+/** What a person sent, normalised. Built from the command and, on replay, from the stored row. */
+data class CreateTaskRequest(val createdBy: MemberId, val spec: TaskSpec, val assigneeId: MemberId?, val dueAt: Instant?)
+
 either {
+    val request = command.toRequest()                       // defaults the client did not name stay null
     insertOrExisting(
-        entity = "Task", id = command.id.value,
+        entity = EntityKind.Task, id = command.id.value,
         reread = { tasks.findById(command.tenantId, command.id).orAbsent() },
-        sameRequest = { it.createdBy == command.createdBy && it.spec.title == command.spec.title },
+        sameRequest = { it.toRequest() == request },        // one data-class ==, never a field list
     ) {
         val saved = tasks.insert(buildTask(command)).bind()
         val events = listOf(TaskCreated(saved.tenantId, saved.id, now, actor))
@@ -59,10 +63,32 @@ inserting must not do that twice. Lookup-first keeps the whole thing in one clea
 
 ## Rules
 
-- `sameRequest` compares the fields a person actually sent (author + defining content), not
-  server-computed ones (timestamps, version).
+- **`sameRequest` compares the whole normalised request**: a data class of what the person sent,
+  built once from the command and once from the stored row, compared with `==`. A comparison of
+  "author + title" answers *success* to a replay that changed the price, the rhythm or the dates. The
+  offline queue then believes the new body was stored. Evidence: family-planner DR10, 6 creates of
+  22 answered a different body with the first row.
+- **Normalise, don't widen.** Server-filled defaults are compared only if the command named them;
+  values the server derives (a home inherited from a programme) are left out of both sides.
+- **Attachments and other child rows are part of the request.** A replay that sends other files
+  must be `Conflict`. The extra read happens only on the replay path, which is rare, so it costs
+  nothing on the normal path.
+- **A row edited since creation answers `Conflict` to a late replay.** This is correct: the replay
+  can no longer prove that it is the same request. The client treats `409` on its own queued create as
+  "re-read", never as "retry".
 - A replay emits **no events** — nothing happened.
 - The client keeps the generated id until it sees a definitive answer; a `409 Conflict` on replay
   means "your id collided with something else", not "already created".
-- Test it: create twice with the same id → one row, one event; same id with a different title →
-  `Conflict`.
+- **A lock that every `sameRequest` is one comparison** (a source scan: the lambda body is
+  `it.toRequest() == request` or listed in an exceptions map with a reason). A new create does not
+  slip back to a field list.
+- Test it: create twice with the same id → one row, one event; the same id with *each* defining field
+  changed → `Conflict`.
+
+## Replaying a command that is not a create
+
+A direct terminal command, such as "mark done" with an expected version, cannot be replayed through
+CAS. After the first call succeeds, the version has moved, and the retry gets `409` for work the
+same person already did. When the aggregate is already in the target state **and the stored actor of
+that transition is the same actor**, answer the current state. If another person did it, keep the
+refusal. The evidence project answers `422` there, because another adult closed the task first.

@@ -63,3 +63,17 @@ deps.start(command)
   `CancellationException` and every bug alike).
 - Remember: inside `inRwTransaction`, a `Left` **rolls back** everything written before it;
   only `inRwTransactionKeepingWrites` commits it (see `transaction-runner.md`).
+
+## Codes, not text
+
+- **`NotFound` names a closed `EntityKind`**, not a `String`. The wire, the logs and the tests
+  then share one vocabulary. If `entity` reaches `ApiErrorDto.details`, the enum's values are wire
+  vocabulary and are pinned with it ([`format-locks`](../../format-locks/SKILL.md)).
+- **A failure that is stored is stored as a code** from a closed set with an `other` value: a
+  `DOMAIN … CHECK` in SQL and a sealed type or enum in Kotlin. Never store `error.toString()` or
+  `e.message`. A data class's `toString()` carries ids and user text out of the perimeter. A
+  renamed enum silently turns history into "unknown". Moving later to a closed vocabulary needs a
+  migration of rows of unknown shape. Details go to the log, with the correlation id. A fitness test
+  forbids `DomainError.toString()` (and `.message`) in persisted fields. Evidence: family-planner
+  DR8, ADR 0152 §5.
+

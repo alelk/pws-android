@@ -12,17 +12,32 @@
 
 This repo carries a copy of the `pws-core` skill catalogue. Invoke via the `Skill` tool:
 
-| Skill                       | Apply when                                                  |
-|-----------------------------|-------------------------------------------------------------|
-| `kotlin-project-layout`     | Touching root Gradle layout, `app.version`, version catalog |
-| `kmp-architecture`          | Adding KMP-shaped modules / interop                         |
-| `kotlin-clean-architecture` | Auditing layer boundaries                                   |
-| `kotlin-domain-modeling`    | Domain refactors (mostly applies in `pws-core`)             |
-| `compose-multiplatform-ui`  | UI work that touches `pws-core:features`                    |
-| `voyager-navigation`        | Navigation changes (mostly in `pws-core`)                   |
-| `ktor-api-contract`         | API/DTO changes (lives in `pws-core`)                       |
-| `android-e2e-testing`       | Maestro E2E flows, `e2e/` runner, selectors, release gate   |
-| `gradle-release-system`     | GitHub CI, semantic-release, CI hardening, slow-build timings |
+| Skill                        | Apply when                                                        |
+|------------------------------|-------------------------------------------------------------------|
+| `kotlin-project-layout`      | Root Gradle layout, `app.version`, version catalog, sandbox gate  |
+| `kmp-architecture`           | Adding KMP-shaped modules / interop                               |
+| `kotlin-clean-architecture`  | Auditing layer boundaries, ordered bounded contexts               |
+| `kotlin-domain-modeling`     | Domain refactors (lives in `pws-core`)                            |
+| `kotlin-testing-strategy`    | What to test and how; fakes, red-first, real-DB tests             |
+| `architecture-fitness-tests` | Turning a rule into a test in `./gradlew build` (ratchets)        |
+| `room-local-persistence`     | Room / SQLCipher DB as the user's only copy (`:data:db-android`)  |
+| `format-locks`               | DataStore keys, persisted enum values, stored formats             |
+| `compose-multiplatform-ui`   | UI work that touches `pws-core:features`                          |
+| `voyager-navigation`         | Navigation changes (mostly in `pws-core`)                         |
+| `ui-wording-discipline`      | One concept = one wording across screens and locales              |
+| `ktor-api-contract`          | API/DTO changes (lives in `pws-core`)                             |
+| `android-e2e-testing`        | Maestro E2E flows, `e2e/` runner, selectors, release gate         |
+| `android-release-build`      | Flavors, signing, R8 keep rules, DEX gate                         |
+| `android-store-billing`      | RuStore Pay, entitlement repository, premium gate                 |
+| `gradle-release-system`      | GitHub CI, semantic-release, CI hardening, slow-build timings     |
+| `doc-first-agentic-workflow` | Plans, stages, executor protocol, close stage                     |
+| `agent-orchestrated-step`    | Running a multi-stage plan as an orchestrator with sub-agents     |
+| `the-mine-and-locks`         | The silent defect of a step and its locks written first           |
+| `hostile-recheck`            | Fresh-context adversarial re-check before closing a step          |
+
+Copies are synced from `engineering-ai-skills` (HEAD `186f189`, 2026-12-08) with
+`rsync -a --delete <lib>/docs/ai/skills/<skill>/ .claude/skills/<skill>/` (`.junie/skills` mirrors this set);
+`voyager-navigation` is kept although the library removed it (the code is on Voyager, plan F3).
 
 Each skill's `SKILL.md` is the entrypoint. Most apply to `pws-core`; this repo is mostly Android
 glue.
@@ -35,8 +50,13 @@ glue.
 
 ### Active plans (read first when relevant)
 
-**Current priority:** [`2026-09-30_architecture-refactoring`](docs/ai/plans/2026-09-30_architecture-refactoring_plan.md)
-— Hygiene and architecture: pws-core + pws-android unified; read `README.md` §4, §6, §7.2–7.3 and your stage.
+**Current priority:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
+(lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md))
+— steps 10–16 after the [domain review](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md); touches
+`:data:content-delivery`, `:app-compose` adapters and `:data:db-android` tests here. Orchestrator entry: README §7.1, §8.
+
+Previous: [`2026-09-30_architecture-refactoring`](docs/ai/plans/2026-09-30_architecture-refactoring/README.md) — done except
+step 08 (deferred, F3).
 
 Other plans in [`docs/ai/plans/`](docs/ai/plans/):
 
@@ -48,7 +68,7 @@ Other plans in [`docs/ai/plans/`](docs/ai/plans/):
 - `2026-09-10_app-optimization-r8_plan.md` — R8 optimization (18% obfuscation / 19% shrinking).
 - `2026-10-23_ukrainian-search_plan.md` — поиск по песням: украинский (ґ/є/ї/і, апострофы), санитизация FTS-запроса.
 
-When the user references "current plan" without a name, default to the architecture refactoring plan.
+When the user references "current plan" without a name, default to the domain refactoring plan.
 
 ### Don't waste tokens on
 

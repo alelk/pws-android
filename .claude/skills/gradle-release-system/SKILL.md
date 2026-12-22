@@ -1,11 +1,8 @@
 ---
 name: gradle-release-system
-description:
-  Use when setting up or auditing the release pipeline of a Gradle (or asset-only) project — Conventional Commits, semantic-release, GitHub Actions CI, main → stable / next → -rc.N, CHANGELOG, app.version handoff, the first-release-is-1.0.0 trap, and per-profile publishing:
-    backend-library (GitHub Packages + cleanup), frontend-webapp (release assets), docker-app (single workflow build → image → release in the release job (image first, so a failed image leaves no tag and a re-run retries) because GITHUB_TOKEN releases never trigger `on:
-      release`, release-due detection from the dry-run, image context from release artifacts only, digest-pinned bases with a rebuild workflow; or two-stage docker-publish via Dockerfile.ci), asset-release (Docker CLI tools, verifyReleaseCmd vs publishCmd), full-stack-app. Verify the artifact, not the sources (verifyReleaseJar, thin/fat jar names). CI runs exactly ./gradlew build; hardening: permissions {}, SHA-pinned actions, lockfile semantic-release with --ignore-scripts, concurrency, timeouts, setup-gradle, self-hosted daemon cleanup, baking Android SDK/Chrome into a self-hosted runner's own image, finding what is slow (per-task Gradle timings in the log, step timeouts + a diagnostics step, a timeout is "cancelled"), a slow self-hosted network (persistent BuildKit, no gha cache, QEMU flags, LAN mirror, DNS), one commit = one run (push + PR).
+description: Use when setting up or auditing Gradle and asset release pipelines with Conventional Commits, semantic-release and GitHub Actions. Covers main and next release channels, app.version, build-once artifact promotion, release JAR verification, GHCR images, GitHub Packages, safe cleanup of old package versions (Maven and GHCR) with a dry-run report, immutable base images, release-due detection, and CI hardening for hosted or self-hosted runners.
 metadata:
-  version: "3.4.0"
+  version: "3.6.0"
   requires: "kotlin-project-layout"
   project-types: "backend-library, frontend-webapp, docker-app, asset-release, full-stack-app"
 ---
@@ -19,6 +16,7 @@ metadata:
 - Adding a Docker publish step that doesn't rebuild everything from source.
 - An image that should appear with every release but doesn't (the `on: release` trap).
 - Wiring binary-asset releases (databases, archives) attached to GitHub Releases.
+- Cleaning old package versions (Maven in GitHub Packages, container images in GHCR) safely.
 
 ## Profiles
 
@@ -38,8 +36,8 @@ Pick one per repo. Each has its own `templates/<profile>/` folder.
 - `CHANGELOG.md` generation.
 - Version handoff through the `app.version` file (single source of truth).
 - Test-result reporting via `mikepenz/action-junit-report`.
-- *(backend-library)* manual package-cleanup workflow → [
-  `references/package-cleanup.md`](references/package-cleanup.md).
+- *(backend-library, docker-app)* manual package-cleanup workflow (semver ranking, pins, dry-run report in
+  the log and the job summary) → [`references/package-cleanup.md`](references/package-cleanup.md).
 - *(docker-app)* image published by the release job itself, from the artifacts it just released
   → [`references/single-workflow-release-image.md`](references/single-workflow-release-image.md);
   or the two-stage form → [`references/docker-publish-two-stage.md`](references/docker-publish-two-stage.md).
@@ -67,7 +65,7 @@ Per-profile extras:
 | Profile           | Extra files                                                                                                                                                                                  |
 |-------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `backend-library` | `.github/workflows/cleanup-packages.yml`                                                                                                                                                     |
-| `docker-app`      | single-workflow: `ci.yml` (with release + image), `image.yml` (rebuild), `deploy/bin/image-context.sh`, runtime `Dockerfile`; two-stage: `Dockerfile`, `Dockerfile.ci`, `docker-publish.yml` |
+| `docker-app`      | single-workflow: `ci.yml` (with release + image), `image.yml` (rebuild), `deploy/bin/image-context.sh`, runtime `Dockerfile`; two-stage: `Dockerfile`, `Dockerfile.ci`, `docker-publish.yml`; both: `cleanup-packages.yml` (GHCR) |
 | `frontend-webapp` | `.github/workflows/deploy.yml`                                                                                                                                                               |
 | `asset-release`   | `build-<assets>.sh`, `stage-release-assets.sh`, `tool.version`, `.env.example`                                                                                                               |
 
@@ -133,6 +131,15 @@ Per-profile extras:
   Keep the built-in token for semantic-release / `gh`. Alternative: per-package *Manage Actions
   access* → Add repository (Read) — per package, and new modules need it again. Making a repo
   private is a CI-breaking change: grep the consumers' workflows first.
+- ✅ *(backend-library, docker-app)* Package cleanup is manual, **dry-run by default**, ranks by **semver, not
+  build date**, never deletes releases unless `min_releases_to_keep` is set, never deletes a pinned version
+  (`ignore_versions`, unknown/moving/attestation tags), refuses to delete every version, and passes inputs
+  via `env:` — never `${{ inputs.* }}` inside `script:`.
+- ✅ *(cleanup report)* Print the plan before deleting: header with effective inputs, ranking with the
+  `(delete)` cut-off, pinned versions with reasons, one line per delete result, freed size (`Would free` /
+  `Freed`, or `unknown (<reason>)` — never invented), totals; plus a job-summary table per package with
+  a capped, HTML-escaped plan; a summary failure is a warning, not a red run →
+  [`references/package-cleanup.md`](references/package-cleanup.md#report-what-the-run-prints).
 - ✅ Keep workflow branch filters and `.releaserc.yaml` `branches` aligned.
 - ✅ Run containers as a non-root user.
 - ✅ Use Docker layer caching: `cache-from: type=gha` on a hosted runner; on a persistent self-hosted runner a
@@ -151,7 +158,9 @@ Per-profile extras:
 | [`templates/shared/dependabot.yml`](templates/shared/dependabot.yml)                                               | Weekly bump of SHA-pinned GitHub Actions                                    |
 | [`templates/shared/verify-release-jar.gradle.kts.snippet`](templates/shared/verify-release-jar.gradle.kts.snippet) | `verifyReleaseJar`, thin/fat jar names, fat jar out of `assemble`           |
 | [`templates/shared/ci-task-timings.init.gradle.kts`](templates/shared/ci-task-timings.init.gradle.kts)             | `[timing]` per slow task + the 25 slowest, in the log and the job summary   |
-| `templates/backend-library/*`                                                                                      | CI, cleanup workflow, prepare/publish scripts                               |
+| [`templates/shared/wasm-opt-cache.gradle.kts.snippet`](templates/shared/wasm-opt-cache.gradle.kts.snippet)         | Kotlin/Wasm: cache `BinaryenExec` so the release reuses the build's wasm-opt |
+| `templates/backend-library/*`                                                                                      | CI, Maven cleanup workflow, prepare/publish scripts                         |
+| [`templates/docker-app/cleanup-packages.yml`](templates/docker-app/cleanup-packages.yml)                           | GHCR cleanup: semver ranking, pins, fail-closed untagged, freed size, report |
 | `templates/frontend-webapp/*`                                                                                      | CI, deploy stub, prepare/publish scripts                                    |
 | `templates/docker-app/ci-single-workflow.yml`, `rebuild-image.yml`, `image-context.sh`                             | Single-workflow release + image, rebuild, artifact-only context             |
 | `templates/docker-app/*` (rest)                                                                                    | Two-stage: CI, docker-publish workflow, Dockerfile, prepare/publish scripts |
@@ -162,8 +171,8 @@ Per-profile extras:
   dry-run notes.
 - [`references/asset-release-gotchas.md`](references/asset-release-gotchas.md) — critical rules for the `asset-release`
   profile.
-- [`references/package-cleanup.md`](references/package-cleanup.md) — `backend-library` cleanup workflow inputs,
-  behaviour, token requirements.
+- [`references/package-cleanup.md`](references/package-cleanup.md) — Maven and GHCR cleanup workflows: inputs,
+  safety/hardening rules, the report format, token requirements, customisation.
 - [`references/single-workflow-release-image.md`](references/single-workflow-release-image.md) — release and
   image in one job (image before the release), release-due detection, artifact-only image context, digest refresh.
 - [`references/docker-publish-two-stage.md`](references/docker-publish-two-stage.md) — CI builds artifacts →
@@ -178,6 +187,9 @@ Step-by-step → [`USAGE.md`](USAGE.md).
 
 ## Evidence
 
+family-planner `webapp/build.gradle.kts` (2026-10-28: `…Optimize` ran 755 s in `build` and 547 s in `release` though the wasm
+compile was `FROM-CACHE`; cacheable now, key checked stable, the hit awaits the first CI run) and the timing script's
+`gradle.parent` guard (the report printed twice in a composite build),
 family-planner `.github/workflows/{ci,image}.yml` + `gradle/ci-task-timings.init.gradle.kts` (2026-10-28: a
 30-minute release job cut at the image step on a slow line, duplicate push + PR builds; step 66 K10: `on: release` never
 fired; step 78

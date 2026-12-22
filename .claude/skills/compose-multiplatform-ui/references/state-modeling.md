@@ -110,10 +110,9 @@ data class TaskEditState(
     val title:    String = "",
     val amount:   String = "",
     val errors:   Map<String, UiMessage> = emptyMap(),   // typed keys, resolved in the composable
-    override val loading: Boolean = false,
-    override val busy: Boolean = false,                  // one name: busy, never isSaving/submitting
-    override val error: ApiError? = null,
-) : Async {
+    override val request: Request = Request(),           // loading / busy / error
+) : Async<TaskEditState> {
+    override fun withRequest(request: Request) = copy(request = request)
     val canSave:  Boolean get() = title.isNotBlank() && amount.isNotBlank()
     val hasErrors:Boolean get() = errors.isNotEmpty()
 }
