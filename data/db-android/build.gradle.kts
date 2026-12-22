@@ -116,6 +116,7 @@ dependencies {
   implementation(libs.timber)
 
   testImplementation(libs.pws.dbRoomTestFixtures)
+  testImplementation(libs.pws.repoRoom) // RoomTransactionRunner for NestedTransactionCompatModeTest (L3 compat)
   testImplementation(libs.kotest.runner.junit5)
   testImplementation(libs.kotest.property)
   testImplementation(libs.kotest.assertions.core)
