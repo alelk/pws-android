@@ -136,7 +136,71 @@ internal class PendingRestore(
 **Проверки:** `:app-compose:testRuDebugUnitTest --tests '*PendingRestoreTest' --tests '*TelemetryCarriesNoMessageTest'`; gate.
 **Готово, когда:** перенос не изменил поведение (`PendingRestoreAfterInstallTest` зелёный в CI без правки ожиданий); у каждого
 замка есть строка красного доказательства.
-**Заметки исполнителя:** —
+
+**Заметки исполнителя**
+
+**Статус: done (2026-12-23)**, opus. Не коммичено. Логи: `.gate/android-17.1*.log`. Robolectric (`PendingRestoreAfterInstallTest`) — «not run», ждёт CI.
+
+*Коммит 1 — перенос:* `PendingRestore.kt` (новый), `PwsBackupAgent.kt`, `AppMetricaTelemetry.kt`, `AdapterCatchingRatchetTest.kt` (только минус).
+*Коммит 2 — замки:* `PendingRestoreTest.kt` (20 тестов: 4 сторожа, 16 `PENDING(17.2)`), `telemetry/TelemetryCarriesNoMessageTest.kt` (8: 4 зелёных,
+4 `PENDING(17.3)`).
+
+**Решения**
+
+- **O-17.1-1.** `runCatching` → `catchingFailure`, как велит план. Единственное отличие от прежнего кода: `Error` (например, `OutOfMemoryError`)
+  теперь не глотается. Раньше при разборе он удалял файл.
+- **O-17.1-2.** «Сборников нет» по-прежнему спрашивает `books.count()` — внутри лямбды `installedBooks` в обёртке. Отличие видно только при
+  «`books` не пуста, `installed_books` пуста», а сюда приложение приходит лишь при `installed_books > 0` (`onBooksInstalled`).
+- **O-17.1-3.** `accept` пишет `File::writeBytes`, как раньше; `writeDurably` — это уже 17.2. Телеметрия в обёртке и в `onRestore` — `NoOpTelemetry`
+  (сегодня восстановление молчит): **17.2 обязан подключить настоящую**.
+- **O-17.1-4.** Любое исключение `restore`, кроме отмены, — это отказ → `pending_restore_refused`. Замок ждёт именно эту метку.
+- **O-17.1-5.** В `AppMetricaTelemetry` второй шов, `putErrorEnvironment`: без него `recordError` на JVM падает (`HandlerThread not mocked`).
+- **O-17.1-6.** `KNOWN_ANDROID_CATCHING`: запись `PwsBackupAgent.kt` убрана, пол 21 → 19 — иначе gate красный.
+- Сверх таблицы L1: сторожа «все сборники стоят», «копия байт в байт», «каждый вид записи — достаточный признак», «`prepare` не смог сравнить →
+  `original` не создан», нечитаемый файл в двух видах (принятый и от 3.8.1).
+- Отмена — два теста: брошенная из `restore` пробрасывается уже сегодня (сторож); отмена **после** коммита — `PENDING`.
+
+**Красные доказательства** (снята пометка, код 17.1; `.gate/android-17.1-red.log`)
+
+| Замок | Отказ |
+|-------|-------|
+| один из двух сборников | восстановлений 2 вместо 1, в каждом вся копия: `Unexpected elements from index 1` |
+| пара: второй сборник | оба раза пришла вся копия: `Element differ at index: [0, 1]` |
+| сборник появился во время восстановления | `Expected [… "favorite Book-2/1" …] but actual was null` — файл удалён |
+| назван только в теге / только в настройках | `Expected ["tag Mine on Book-2/7" …]` / `["priority Book-2=4"] but actual was null` |
+| отказ | `expected:<["pending_restore_refused"]> but was:<[]>` |
+| запись остатка упала | `expected:<["pending_restore_failed"]> but was:<[]>` |
+| не разобрался (принятый; от 3.8.1) | `expected:<["pending_restore_unreadable"]> but was:<[]>`, отложенного файла нет, копия удалена |
+| от 3.8.1, записи есть | `List should be empty but has 2 elements` |
+| каждый вид записи | `expected:<0> but was:<1>` × 4 |
+| от 3.8.1, записей нет | восстановлений 2 вместо 1, в каждом вся копия |
+| `installedBooks` бросил | `No exception expected, but a IOException was thrown` |
+| диск не читается | файл удалён: `expected:<true> but was:<false>`; ошибок `[]` |
+| `prepare` не смог сравнить | `expected:<["pending_restore_failed"]> but was:<[]>` |
+| отмена после коммита | в файле вся копия вместо остатка: `Element differ at index: [0…7]` |
+| L5: сообщение, причина, `suppressed`, парсер | «маяк» в отправленном; у парсера — `lyric: "маяк of my own words` |
+
+Сторожа, на порче кода 17.1: убрана проверка «сборников нет» → `List should be empty but has 1 elements`; `runCatching` вместо `catchingFailure` →
+`Expected exception CancellationException but no exception was thrown`.
+
+Скан `recordError`: 26 мест (пол 15), все метки — литералы.
+
+**Gate** (`.gate/android-17.1.log`, exit=1): detekt, ktlint, компиляция зелёные; красные только Robolectric-классы, тот же набор, что в
+`.gate/android-final.log` до этапа. Двух из них нет в `env-failures.txt`: `NestedTransactionCompatModeTest`, `CancellationInsideInstallTest`.
+
+**Выполнимость.** Временная реализация по алгоритму 17.2 (в репозиторий не вошла): все 20 зелёные без правки ожиданий. Её порча ловится: список
+сборников после восстановления; файл до восстановления; возврат без `original`; без сверки с базой; всегда остаток; `original` раньше сверки.
+
+**Дыры в алгоритме 17.2** (первые две воспроизведены на временной реализации; замков нет, **нужно решение**)
+
+1. `prepare()` упал (база не ответила) → `original` нет, но `apply()` того же запуска применяет файл от 3.8.1 целиком и откатывает правки. Предложение:
+   в `apply()` нет `original` → выйти.
+2. Нечитаемая копия А лежит, пришла и применилась копия Б → следующая версия возвращает А поверх Б. Предложение: `accept()` снимает старый
+   `unreadable-*` с очереди (переименованием).
+3. Признак «просмотр»: сравнивать номер **и** время. По одному номеру неприменённый файл можно принять за применённый. Замок допускает оба варианта.
+4. Признак один на весь файл: сборник встал, а проход 3.8.1 по нему не успел → его записи уйдут из очереди (останутся только в `original`).
+5. `get<PendingRestore>()` в `PwsComposeApplication` не должен открывать базу (лямбды — лениво), иначе исключение отменит миграцию старой базы.
+6. Атомарность `writeDurably` ни один замок L1 не проверяет: нужен свой тест в 17.2.
 
 ---
 
