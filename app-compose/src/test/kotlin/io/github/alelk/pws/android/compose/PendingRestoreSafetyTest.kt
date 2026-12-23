@@ -1,7 +1,10 @@
 package io.github.alelk.pws.android.compose
 
 import io.github.alelk.pws.portable.model.Backup
+import io.github.alelk.pws.portable.model.BookPreference
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldNotThrowAny
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
@@ -19,7 +22,8 @@ import kotlin.concurrent.thread
 
 /**
  * The ways around L1 (`PendingRestoreTest`) found in stage 17.1 and closed by the decisions O-17.2-1..3 of the step
- * file, and what a killed process, a second pass at the same time or a second copy do to the files.
+ * file, what a killed process, a second pass at the same time or a second copy do to the files, and the findings F1-F3
+ * of the adversarial re-check (17.5).
  */
 class PendingRestoreSafetyTest :
   FunSpec({
@@ -150,6 +154,202 @@ class PendingRestoreSafetyTest :
       repeat(2) { phone.launchApp() }
 
       phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records())
+    }
+
+    // ---- F2: settings leave no trace, so there is nothing to look for ----
+
+    val settingsOfBook1 = Backup(
+      metadata = METADATA,
+      favorites = listOf(BOOK_2 no 1),
+      bookPreferences = listOf(BookPreference(BOOK_1, 9), BookPreference(BOOK_2, 4)),
+      settings = mapOf("app-theme" to "dark"),
+    )
+
+    test("a file of 3.8.1 with only settings for the installed books: 3.8.1 has applied them, they do not come again") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.leaveFileOf381(settingsOfBook1)
+
+      repeat(2) { phone.launchApp() }
+
+      assertSoftly {
+        phone.restored.map { it.records() }.shouldBeEmpty()
+        phone.pending.backup()?.records() shouldBe
+          Backup(favorites = listOf(BOOK_2 no 1), bookPreferences = listOf(BookPreference(BOOK_2, 4))).records()
+        phone.original.bytes() shouldBe settingsOfBook1.toBytes().toList()
+        phone.errors.shouldBeEmpty()
+      }
+    }
+
+    test("pair: no books installed - 3.8.1 has applied nothing, the settings come with the first book") {
+      val phone = Phone(tempdir())
+      phone.leaveFileOf381(settingsOfBook1)
+      val app = phone.launchApp()
+      phone.pending.bytes() shouldBe settingsOfBook1.toBytes().toList()
+
+      phone.installed += BOOK_1
+      app.apply()
+
+      phone.restored.map { it.records() } shouldBe listOf(
+        Backup(bookPreferences = listOf(BookPreference(BOOK_1, 9)), settings = mapOf("app-theme" to "dark")).records(),
+      )
+    }
+
+    // ---- F3: a file that overflows the stack of the parser ----
+
+    listOf<Pair<String, (Phone, ByteArray) -> Unit>>(
+      "accepted by this version" to { phone, bytes -> phone.app().accept(bytes) },
+      "left by 3.8.1" to { phone, bytes -> phone.pending.writeBytes(bytes) },
+    ).forEach { (origin, arrive) ->
+      test("a file nested too deeply for the parser ($origin) is an unreadable file, not a crash at every launch") {
+        val phone = Phone(tempdir(), setOf(BOOK_1))
+        val nested = "[".repeat(NESTING).toByteArray()
+        arrive(phone, nested)
+
+        repeat(2) { shouldNotThrowAny { phone.launchApp() } }
+
+        assertSoftly {
+          phone.errors shouldBe listOf("pending_restore_unreadable")
+          phone.unreadable(VERSION).bytes() shouldBe nested.toList()
+          phone.pending.exists() shouldBe false
+          phone.restored.shouldBeEmpty()
+        }
+      }
+    }
+
+    test("pair: any other Error says nothing about the file - it gets out, the file stays") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+
+      shouldThrow<Killed> { phone.launchApp(phone.appThatCannotRead(VERSION, error = Killed())) }
+
+      phone.pending.bytes() shouldBe OLD_PHONE.toBytes().toList()
+      phone.errors.shouldBeEmpty()
+    }
+
+    // ---- F1: the rest is on the disk before the restore ----
+
+    test("no space for the rest: the part is not restored, however many launches; with space again - once") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+
+      repeat(3) { phone.launchApp(phone.appWithFullDisk()) }
+      assertSoftly {
+        phone.restored.map { it.records() }.shouldBeEmpty()
+        phone.pending.bytes() shouldBe OLD_PHONE.toBytes().toList()
+        phone.errors shouldBe List(3) { "pending_restore_failed" }
+        phone.stages shouldBe List(3) { "apply" }
+      }
+
+      repeat(2) { phone.launchApp() }
+      assertSoftly {
+        phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records())
+        phone.pending.backup()?.records() shouldBe REST_OF_BOOK_2.records()
+      }
+    }
+
+    test("pair: nothing is left to write - a full disk does not stop the restore") {
+      val phone = Phone(tempdir(), setOf(BOOK_1, BOOK_2))
+      phone.accept(OLD_PHONE)
+
+      repeat(2) { phone.launchApp(phone.appWithFullDisk()) }
+
+      phone.restored.map { it.records() } shouldBe listOf(OLD_PHONE.records())
+      phone.pending.exists() shouldBe false
+    }
+
+    test("a refused restore leaves no staged rest behind") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+      phone.onRestore = {
+        withClue("the rest is staged before the restore") {
+          phone.stagedRest.backup()?.records() shouldBe REST_OF_BOOK_2.records()
+        }
+        error("refused")
+      }
+
+      phone.launchApp()
+
+      phone.errors shouldBe listOf("pending_restore_refused")
+      phone.files().keys shouldContainExactlyInAnyOrder listOf(phone.pending.name, phone.original.name)
+    }
+
+    test("killed anywhere while the rest is being staged: the part is restored once") {
+      val points = killAtEveryWrite(
+        phone = { Phone(tempdir(), setOf(BOOK_1)).apply { accept(OLD_PHONE) } },
+        act = { it.apply() },
+      ) { phone, point ->
+        repeat(2) { phone.launchApp() }
+        withClue("killed at $point") {
+          assertSoftly {
+            phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records())
+            phone.pending.backup()?.records() shouldBe REST_OF_BOOK_2.records()
+            phone.files().keys shouldContainExactlyInAnyOrder listOf(phone.pending.name, phone.original.name)
+          }
+        }
+      }
+      points shouldBeGreaterThanOrEqual 2
+    }
+
+    // The staged rest looks the same whether the commit has happened or not, so it is never taken for a proof of it.
+
+    test("killed before the commit, the rest is staged: nothing is lost, also when a book gets installed meanwhile") {
+      listOf(setOf(BOOK_1) to PART_OF_BOOK_1, setOf(BOOK_2) to OLD_PHONE).forEach { (installedLater, expected) ->
+        val phone = Phone(tempdir(), setOf(BOOK_1))
+        phone.accept(OLD_PHONE)
+        phone.onRestore = { throw Killed() }
+        shouldThrow<Killed> { phone.app().apply() }
+        withClue("the state under test") { phone.stagedRest.exists() shouldBe true }
+
+        phone.onRestore = {}
+        phone.installed += installedLater
+        repeat(2) { phone.launchApp() }
+
+        withClue("then installed: $installedLater") {
+          assertSoftly {
+            phone.restored.map { it.records() } shouldBe listOf(expected.records())
+            phone.stagedRest.exists() shouldBe false
+          }
+        }
+      }
+    }
+
+    test("killed between the commit and the rename: the part comes once more and no more, nothing is lost") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+      phone.onRestored = { throw Killed() }
+      shouldThrow<Killed> { phone.app().apply() }
+      withClue("the state under test") {
+        phone.stagedRest.exists() shouldBe true
+        phone.pending.bytes() shouldBe OLD_PHONE.toBytes().toList()
+      }
+
+      phone.onRestored = {}
+      repeat(3) { phone.launchApp() }
+
+      assertSoftly {
+        phone.restored.map { it.records() } shouldBe List(2) { PART_OF_BOOK_1.records() }
+        phone.pending.backup()?.records() shouldBe REST_OF_BOOK_2.records()
+        phone.stagedRest.exists() shouldBe false
+      }
+    }
+
+    test("a newer copy came after such a kill: the staged rest of the older one does not get over it") {
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+      phone.onRestored = { throw Killed() }
+      shouldThrow<Killed> { phone.app().apply() }
+      phone.onRestored = {}
+      phone.restored.clear()
+
+      phone.accept(newerCopy)
+      phone.installed += BOOK_2
+      repeat(2) { phone.launchApp() }
+
+      assertSoftly {
+        phone.restored.map { it.records() } shouldBe listOf(newerCopy.records())
+        phone.pending.exists() shouldBe false
+        phone.stagedRest.exists() shouldBe false
+      }
     }
 
     // ---- errors are seen ----
@@ -322,3 +522,6 @@ class PendingRestoreSafetyTest :
 /** For [Phone.appKilledAt] in prepare: the copy is staged (0, 1), then the file becomes the rest (2, 3). */
 private const val REST_IS_WRITTEN = 3
 private const val WAIT_MS = 300L
+
+/** Opening brackets, one inside another: enough to overflow the stack of any thread. */
+private const val NESTING = 200_000

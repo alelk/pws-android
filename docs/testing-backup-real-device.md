@@ -22,12 +22,14 @@
 | `pending_user_restore.unreadable-<N>.yaml`     | the version with `versionCode` N could not parse it; the next version tries again           |
 | `pending_user_restore.superseded-<K>.yaml`     | a newer copy came instead of it. The app never reads it                                     |
 | `pending_user_restore.original-next.yaml`      | the app was killed while it was looking at a file of 3.4.0–3.8.1; the next launch goes on   |
+| `pending_user_restore.rest-next.yaml`          | the app was killed during a restore; the next launch deletes it and repeats the pass        |
 
 No copy is deleted because of an error. Errors go to AppMetrica as `pending_restore_unreadable`,
 `pending_restore_refused` (attribute `stage`: the section) and `pending_restore_failed` (`stage`: what the app was doing).
 
 A file of 3.4.0–3.8.1 is compared with the database at the first launch of a newer version: if any favorite, view, edited
-song or tag name of the installed books is already there, their part is taken for applied and only the rest is kept.
+song or tag name of the installed books is already there, their part is taken for applied and only the rest is kept. So is
+a part with nothing but book priorities and the theme: it leaves no trace to look for.
 
 ## Prerequisites
 

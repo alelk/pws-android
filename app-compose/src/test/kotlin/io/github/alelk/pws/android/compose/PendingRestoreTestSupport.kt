@@ -94,6 +94,9 @@ internal fun File.backup(): Backup? = if (isFile) BackupService().readFromString
 internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   val pending = File(dir, "pending_user_restore.yaml")
   val original = File(dir, "pending_user_restore.original.yaml")
+
+  /** The rest, written before the restore; means nothing to the next launch. */
+  val stagedRest = File(dir, "pending_user_restore.rest-next.yaml")
   fun unreadable(version: Int) = File(dir, "pending_user_restore.unreadable-$version.yaml")
 
   val installed = books.toMutableSet()
@@ -148,8 +151,8 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
     return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
   }
 
-  fun appThatCannotRead(version: Int): PendingRestore {
-    val read: (String) -> Backup = { throw IllegalArgumentException("unknown property") }
+  fun appThatCannotRead(version: Int, error: Throwable = IllegalArgumentException("bad property")): PendingRestore {
+    val read: (String) -> Backup = { throw error }
     return PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry, read = read)
   }
 

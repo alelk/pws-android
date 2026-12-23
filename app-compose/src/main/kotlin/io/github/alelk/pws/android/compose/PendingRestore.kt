@@ -28,6 +28,8 @@ import java.io.IOException
  * - `….original.yaml` — the last copy as it came. Its presence says that the pending file is ours; without it the file
  *   is one of 3.4.0-3.8.1, which kept the whole copy even after applying it;
  * - `….original-next.yaml` — an `original` to be: exists only inside [prepare], or after it was cut off;
+ * - `….rest-next.yaml` — the rest to be: exists only inside [apply], or after it was cut off. It never proves that the
+ *   restore was committed, so the next launch deletes it and starts from the pending file, which is still whole;
  * - `….unreadable-<N>.yaml` — could not be parsed by the version with `versionCode` N; a later version tries again;
  * - `….superseded-<K>.yaml` — a newer copy came instead of it. The app never reads it.
  *
@@ -54,6 +56,7 @@ internal class PendingRestore(
   private val pending = File(dir, FILE_NAME)
   private val original = File(dir, "pending_user_restore.original.yaml")
   private val nextOriginal = File(dir, "pending_user_restore.original-next.yaml")
+  private val nextRest = File(dir, "pending_user_restore.rest-next.yaml")
 
   /**
    * A copy has arrived from the old phone (`BackupAgent.onRestore`). It takes the place of every earlier one; those
@@ -73,6 +76,7 @@ internal class PendingRestore(
 
   /** At startup, before anything installs books or restores data: makes sure that the pending file is ours. */
   suspend fun prepare() = exclusively("prepare") {
+    nextRest.delete() // if it cannot be deleted, the next pass overwrites it
     if (!pending.exists()) bringBackUnreadable()
     // A file that is there next to an unreadable one came after it: the older copy must not come back over it.
     if (pending.exists()) dir.unreadableCopies().forEach { supersede(it) }
@@ -89,10 +93,19 @@ internal class PendingRestore(
     // Asked before the restore: a book that gets installed during it has not got its records.
     val installed = installedBooks()
     if (installed.isEmpty()) return
-    val (part, rest) = readOrPutAside(pending.readBytes())?.split(installed) ?: return
-    val restBytes = rest?.toBytes()
-    // The file changes only after the commit: a kill in between repeats the part, it never loses one.
-    if (part != null && isRestored(part)) replacePending(restBytes)
+    val split = readOrPutAside(pending.readBytes())?.split(installed)
+    val part = split?.part ?: return
+    val rest = split.rest
+    // Takes its space on the disk before the restore: no space - no restore, instead of a restore at every launch.
+    if (rest != null) write(nextRest, rest.toBytes())
+    // The pending file changes only after the commit: a process killed in between repeats the part and loses nothing.
+    // A power cut may lose the part: SQLite (WAL, synchronous=NORMAL) may drop the last commit when the rest is already
+    // on the disk. Then the part is only in `original`.
+    when {
+      !isRestored(part) -> nextRest.delete()
+      rest == null -> deletePending()
+      else -> rename(nextRest, pending)
+    }
   }
 
   private suspend fun isRestored(part: Backup): Boolean = catchingFailure { restore(part) }
@@ -105,7 +118,8 @@ internal class PendingRestore(
   /**
    * A file without `original` next to it was left by 3.4.0-3.8.1. They kept the whole copy until all its books were
    * installed and applied it at every start, so: a trace of its records on the phone means that the part of the
-   * installed books has been applied; no trace means that every attempt was refused.
+   * installed books has been applied; no trace means that every attempt was refused. A part that can leave no trace
+   * (only book preferences and settings) counts as applied: coming again, it would undo newer choices of the user.
    *
    * `original` is written last — it is what stops this check from being repeated. To have the copy whole on the disk
    * while `pending` is already the rest, it is staged as [nextOriginal] first.
@@ -117,9 +131,11 @@ internal class PendingRestore(
     val backup = readOrPutAside(bytes) ?: return
     val installed = installedBooks()
     val (part, rest) = backup.split(installed)
-    val isApplied = installed.isNotEmpty() && part != null && exportOwn().hasTraceOf(part)
+    val isApplied = installed.isNotEmpty() && part != null && (!part.canLeaveTrace() || exportOwn().hasTraceOf(part))
     write(nextOriginal, bytes)
-    if (isApplied) replacePending(rest?.toBytes())
+    if (isApplied) {
+      if (rest != null) write(pending, rest.toBytes()) else deletePending()
+    }
     move(nextOriginal, original)
   }
 
@@ -138,20 +154,16 @@ internal class PendingRestore(
   }
 
   /** A disk that does not answer is not a bad copy: the bytes are read by the caller, outside of this check. */
-  private fun readOrPutAside(bytes: ByteArray): Backup? = catchingFailure { read(bytes.toString(Charsets.UTF_8)) }
+  private fun readOrPutAside(bytes: ByteArray): Backup? = catchingFailure { read.parse(bytes) }
     .onFailure {
       telemetry.recordError(it, "pending_restore_unreadable")
       move(pending, File(dir, "pending_user_restore.unreadable-$versionCode.yaml"))
     }
     .getOrNull()
 
-  /** The only place that deletes: nothing is left to apply, and the whole copy is in `original` or staged for it. */
-  private fun replacePending(rest: ByteArray?) {
-    if (rest != null) {
-      write(pending, rest)
-    } else if (!pending.delete()) {
-      throw IOException("${pending.name} cannot be deleted")
-    }
+  /** The only place that deletes a copy: nothing is left to apply, the whole copy is in `original` or staged for it. */
+  private fun deletePending() {
+    if (!pending.delete()) throw IOException("${pending.name} cannot be deleted")
   }
 
   /** [file] is about to be replaced. Copied, not renamed: a kill before the replacement leaves it where it was. */
@@ -240,10 +252,25 @@ internal fun writeDurably(file: File, bytes: ByteArray) {
 /** `renameTo` replaces an existing file silently; here nothing may be replaced. */
 private fun move(from: File, to: File) {
   if (to.exists()) throw IOException("${to.name} already exists")
+  rename(from, to)
+}
+
+/** Takes the place of [to] if it exists. */
+private fun rename(from: File, to: File) {
   if (!from.renameTo(to)) throw IOException("${from.name} cannot be renamed to ${to.name}")
 }
 
+/** Too deep a nesting overflows the stack of the parser: a bad copy like any other, not a crash at every launch. */
+private fun ((String) -> Backup).parse(bytes: ByteArray): Backup = try {
+  this(bytes.toString(Charsets.UTF_8))
+} catch (e: StackOverflowError) {
+  throw IllegalArgumentException("the copy is nested too deeply", e)
+}
+
 private fun Backup.toBytes(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)
+
+/** Does the backup hold a record of a kind that [hasTraceOf] looks for? */
+private fun Backup.canLeaveTrace(): Boolean = listOf(favorites, history, songs, tags).any { !it.isNullOrEmpty() }
 
 /**
  * Is there at least one record of [part] among the user's own? An edited song and a tag count by number and name: the

@@ -160,6 +160,8 @@ class PendingRestoreTest :
       phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records())
     }
 
+    // Until 17.5 the rest was written after the restore, so both passes restored the part. Now a rest that cannot be
+    // written means no restore: "repeats" is the pass, not the part.
     test("the rest could not be written: the file is as it was and the next pass repeats") {
       val phone = Phone(tempdir(), setOf(BOOK_1))
       phone.accept(OLD_PHONE)
@@ -172,7 +174,7 @@ class PendingRestoreTest :
 
       phone.launchApp()
       assertSoftly {
-        phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records(), PART_OF_BOOK_1.records())
+        phone.restored.map { it.records() } shouldBe listOf(PART_OF_BOOK_1.records())
         phone.pending.backup()?.records() shouldBe REST_OF_BOOK_2.records()
       }
     }
