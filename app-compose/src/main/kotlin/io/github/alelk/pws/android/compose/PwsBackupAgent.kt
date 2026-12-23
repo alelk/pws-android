@@ -69,7 +69,12 @@ class PwsBackupAgent : BackupAgent() {
       if (books.count() == 0) return
       val backup = runCatching { BackupService().readFromString(file.readText(Charsets.UTF_8)) }
         .getOrNull() ?: run { file.delete(); return }
-      runCatching { backupManager.restoreBackup(backup) }.onFailure { if (it is CancellationException) throw it }
+      val restored = runCatching { backupManager.restoreBackup(backup) }
+        .onFailure { if (it is CancellationException) throw it }
+        .isSuccess
+      // A refused restore is rolled back as a whole (a Left rolls the transaction back): the file is then the only
+      // copy of the user's data from the old device — keep it for the next attempt instead of deleting it (R16A-1).
+      if (!restored) return
       // Keep the file until every book referenced in the backup is installed so that
       // re-applying on subsequent book installs picks up the remaining records.
       val backupBookIds = (
