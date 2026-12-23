@@ -1,0 +1,371 @@
+package io.github.alelk.pws.database
+
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteFullException
+import io.github.alelk.pws.database.security.DatabaseKeys
+import io.github.alelk.pws.database.security.Installation
+import io.github.alelk.pws.database.security.Keystore
+import io.github.alelk.pws.database.security.STORED_PASSPHRASE
+import io.github.alelk.pws.database.security.Stored
+import io.github.alelk.pws.database.security.V1
+import io.github.alelk.pws.database.security.withoutConstructor
+import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
+
+/**
+ * Lock L7 (plan 2026-12-23, step 20): what a launch comes to when the database does not open, and "start afresh".
+ *
+ * The mine: a database that does not open is a crash at every launch; and the way out of it loses the database, or the copy
+ * of the user's data, when it is cut off half-way.
+ *
+ * `PENDING(20.3)` and `PENDING(20.5)` describe what those steps build. They change the seams at the end of the file ([launch],
+ * [startAfresh]) and [Phone.newOpener], turn `xtest` into `test` and leave the expectations alone.
+ */
+class DatabaseOpenerTest :
+  FunSpec({
+
+    context("opening") {
+      test("a database is opened once and remembered") {
+        val phone = Phone(tempdir())
+        val first = phone.launch()
+        first.shouldBeInstanceOf<Seen.Opened>()
+        phone.launch().shouldBeInstanceOf<Seen.Opened>().database shouldBeSameInstanceAs first.database
+        phone.made.size shouldBe 1
+      }
+
+      test("two calls at the same time open it once") {
+        val phone = Phone(tempdir(), openingTakesMs = 100)
+        val start = CountDownLatch(1)
+        val seen = arrayOfNulls<Seen>(2)
+        val callers = seen.indices.map { i ->
+          thread {
+            start.await()
+            seen[i] = phone.launch()
+          }
+        }
+        start.countDown()
+        callers.forEach { it.join() }
+        phone.made.size shouldBe 1
+        seen.toList() shouldBe List(2) { Seen.Opened(phone.made.single()) }
+      }
+
+      test("a clean install: the directory is made, then the database") {
+        val phone = Phone(tempdir(), stored = Stored.None, hasDatabase = false)
+        phone.databases.deleteRecursively()
+        phone.launch().shouldBeInstanceOf<Seen.Opened>()
+        phone.main.exists() shouldBe true
+      }
+
+      test("an empty file is not a database, one byte is") {
+        val phone = Phone(tempdir(), hasDatabase = false)
+        val files = DatabaseFiles(phone.main)
+        files.exists() shouldBe false
+        phone.main.writeBytes(ByteArray(0))
+        files.exists() shouldBe false
+        phone.main.writeBytes(ByteArray(1))
+        files.exists() shouldBe true
+      }
+    }
+
+    context("a database that does not open") {
+      // PENDING(20.3)
+      xtest("[PENDING(20.3)] is an answer with a reason, whether it fails when it is made or when it is first asked") {
+        val reasons = listOf(
+          withoutConstructor<SQLiteFullException>() to Reason.NoSpace,
+          withoutConstructor<SQLiteNotADatabaseException>() to Reason.Unreadable,
+          withoutConstructor<SQLiteDatabaseCorruptException>() to Reason.Unreadable,
+          IllegalStateException("Room cannot verify the data integrity") to Reason.Unreadable,
+        )
+        assertSoftly {
+          reasons.forEach { (error, reason) ->
+            withClue(error.javaClass.simpleName) {
+              Phone(tempdir()).apply { failsToAnswer = error }.launch() shouldBe Seen.Failed(reason)
+              Phone(tempdir()).apply { failsToBeMade = error }.launch() shouldBe Seen.Failed(reason)
+            }
+          }
+        }
+      }
+
+      // PENDING(20.3)
+      xtest("[PENDING(20.3)] without a passphrase it is not even tried, and the reason is that of the passphrase") {
+        assertSoftly {
+          mapOf(Keystore.HasAnotherKey to Reason.KeyLost, Keystore.KeyUnrecoverable to Reason.KeyUnavailable).forEach { (keystore, reason) ->
+            val phone = Phone(tempdir(), keystore = keystore)
+            val before = phone.files()
+            withClue(keystore) {
+              phone.launch() shouldBe Seen.Failed(reason)
+              phone.made.shouldBeEmpty()
+              phone.files() shouldBe before
+            }
+          }
+        }
+      }
+
+      // PENDING(20.3)
+      xtest("[PENDING(20.3)] a clean install with a full disk: no space, and no database with a passphrase nobody has kept") {
+        val phone = Phone(tempdir(), stored = Stored.None, hasDatabase = false)
+        phone.installation.storage.canWrite = false
+        phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
+        phone.main.exists() shouldBe false
+        phone.installation.storage.canWrite = true
+        phone.launch().shouldBeInstanceOf<Seen.Opened>()
+      }
+
+      // PENDING(20.3)
+      xtest("[PENDING(20.3)] is closed and not remembered: trying again opens a new one without a restart") {
+        val phone = Phone(tempdir()).apply { failsToAnswer = withoutConstructor<SQLiteFullException>() }
+        phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
+        phone.made.map { it.isClosed } shouldBe listOf(true)
+        phone.failsToAnswer = null
+        phone.launch() shouldBe Seen.Opened(phone.made.last())
+        phone.made.map { it.isClosed } shouldBe listOf(true, false)
+      }
+
+      // PENDING(20.3)
+      xtest("[PENDING(20.3)] a failure to close it does not hide the reason") {
+        val phone = Phone(tempdir()).apply {
+          failsToAnswer = withoutConstructor<SQLiteFullException>()
+          failsToClose = IllegalStateException("already closed")
+        }
+        phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
+      }
+
+      test("its files stay as they were") {
+        val phone = Phone(tempdir()).apply { failsToAnswer = withoutConstructor<SQLiteNotADatabaseException>() }
+        val before = phone.files()
+        phone.launch().shouldNotBeOpened()
+        phone.files() shouldBe before
+      }
+    }
+
+    context("start afresh") {
+      /** The two reasons that offer it at once: the passphrase is lost; it is there and the file is damaged. */
+      fun phones() = listOf(
+        Phone(tempdir(), keystore = Keystore.HasAnotherKey),
+        Phone(tempdir()).apply { damage() },
+      )
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] first the copy is handed over: the old database is in place, no new one is made yet") {
+        phones().forEach { phone ->
+          phone.launch()
+          val (before, madeBefore) = phone.files() to phone.made.size
+          val atHandOver = mutableListOf<Pair<Map<String, String>, Int>>()
+          phone.startAfresh(saveCopy = { atHandOver += phone.files() to phone.made.size }).shouldBeInstanceOf<Seen.Opened>()
+          atHandOver shouldContainExactly listOf(before to madeBefore)
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] every file of the old database stays byte for byte; the new one has a new passphrase") {
+        phones().forEach { phone ->
+          phone.launch()
+          val old = phone.files()
+          old.size shouldBe OLD_FILES
+          phone.startAfresh().shouldBeInstanceOf<Seen.Opened>().database.passphrase shouldNotBe STORED_PASSPHRASE
+          phone.lostFrom(old).shouldBeEmpty()
+          phone.main.readText() shouldNotBe old.getValue("pws.db")
+          phone.restart()
+          phone.launch().shouldBeInstanceOf<Seen.Opened>()
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] the old stored passphrase and its key stay, the new key has another alias") {
+        phones().forEach { phone ->
+          phone.launch()
+          phone.startAfresh()
+          phone.installation.keepsFirstValueAndItsKey() shouldBe true
+          (phone.installation.vault.keys.keys - DatabaseKeys.KEYSTORE_ALIAS).size shouldBe 1
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] the copy could not be handed over: nothing has happened") {
+        phones().forEach { phone ->
+          phone.launch()
+          val before = Triple(phone.files(), phone.installation.snapshot(), phone.made.size)
+          runCatching { phone.startAfresh(saveCopy = { error("no space for the copy") }) }.getOrNull().shouldNotBeOpened()
+          Triple(phone.files(), phone.installation.snapshot(), phone.made.size) shouldBe before
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] cut off at any file: no file is lost, and none is left where SQLite would delete it") {
+        for (failAt in 1..OLD_FILES) {
+          phones().forEach { phone ->
+            phone.launch()
+            val old = phone.files()
+            var renames = 0
+            val cutOff = runCatching { phone.startAfresh(rename = { from, to -> ++renames < failAt && from.renameTo(to) }) }.getOrNull()
+            withClue("cut off at file $failAt") {
+              phone.lostFrom(old).shouldBeEmpty()
+              cutOff.shouldNotBeOpened()
+              renames shouldBe failAt
+              // SQLite deletes a -wal it finds next to a database that is not there: `pws.db` goes last
+              if (!phone.main.exists()) phone.databases.list().orEmpty().filter { it.startsWith("pws.db") }.shouldBeEmpty()
+
+              phone.restart()
+              phone.startAfresh().shouldBeInstanceOf<Seen.Opened>()
+              phone.lostFrom(old).shouldBeEmpty()
+            }
+          }
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] the new passphrase could not be saved: the files are kept, the next launch goes on") {
+        phones().forEach { phone ->
+          phone.launch()
+          val old = phone.files()
+          phone.installation.storage.canWrite = false
+          val cutOff = runCatching { phone.startAfresh() }.getOrNull()
+          phone.lostFrom(old).shouldBeEmpty()
+          cutOff.shouldNotBeOpened()
+          phone.installation.keepsFirstValueAndItsKey() shouldBe true
+
+          phone.installation.storage.canWrite = true
+          phone.restart()
+          phone.launch().shouldBeInstanceOf<Seen.Opened>()
+          phone.lostFrom(old).shouldBeEmpty()
+        }
+      }
+
+      // PENDING(20.5)
+      xtest("[PENDING(20.5)] twice in a row: the second old database does not take the place of the first") {
+        val phone = Phone(tempdir(), keystore = Keystore.HasAnotherKey)
+        phone.launch()
+        val first = phone.files()
+        phone.startAfresh().shouldBeInstanceOf<Seen.Opened>()
+        phone.damage()
+        phone.restart()
+        val second = phone.main.readText()
+        phone.startAfresh().shouldBeInstanceOf<Seen.Opened>()
+        phone.lostFrom(first + ("pws.db" to second)).shouldBeEmpty()
+        phone.lostFrom(first).shouldBeEmpty()
+      }
+    }
+  })
+
+/** `pws.db` and its three side files. */
+private const val OLD_FILES = 4
+
+/** Why the database did not open, by the table of step 20.3. */
+private enum class Reason { NoSpace, KeyUnavailable, KeyLost, Unreadable }
+
+/** What a launch comes to. */
+private sealed interface Seen {
+  data class Opened(val database: FakeDatabase) : Seen
+  data class Failed(val reason: Reason) : Seen
+
+  /** Today: the app is gone. */
+  data class Crashed(val error: String) : Seen
+}
+
+private fun Seen?.shouldNotBeOpened() = (this is Seen.Opened) shouldBe false
+
+/** Like Room: made without touching the file, which is opened by the first question. */
+private class FakeDatabase(private val phone: Phone, val passphrase: String) {
+  var isClosed = false
+
+  fun ask() {
+    phone.failsToAnswer?.let { throw it }
+    if (!phone.main.exists()) {
+      // as SQLite does: side files without their database belong to nobody
+      phone.databases.listFiles { file -> file.name.startsWith("pws.db-") }.orEmpty().forEach { it.delete() }
+      phone.main.writeText("$passphrase\nempty")
+    }
+    if (phone.main.readText().lineSequence().first() != passphrase) throw withoutConstructor<SQLiteNotADatabaseException>()
+  }
+
+  fun close() {
+    isClosed = true
+    phone.failsToClose?.let { throw it }
+  }
+}
+
+/** A phone with (or without) a database of the user in the folder `databases`; its first line is the passphrase that opens it. */
+private class Phone(
+  dir: File,
+  stored: Stored = Stored.Encrypted,
+  keystore: Keystore = Keystore.Works,
+  hasDatabase: Boolean = true,
+  private val openingTakesMs: Long = 0,
+) {
+  val databases = File(dir, "databases").apply { mkdirs() }
+  val main = File(databases, "pws.db")
+  val installation = Installation(hasDatabase, stored, V1.None, keystore, databaseExists = DatabaseFiles(main)::exists)
+  val made = mutableListOf<FakeDatabase>()
+  var failsToBeMade: Throwable? = null
+  var failsToAnswer: Throwable? = null
+  var failsToClose: Throwable? = null
+
+  var opener = newOpener()
+    private set
+
+  init {
+    if (hasDatabase) {
+      main.writeText("$STORED_PASSPHRASE\nfavorites, history, edited songs")
+      listOf("-wal", "-shm", "-journal").forEach { File(databases, "pws.db$it").writeText("the user's data in $it") }
+    }
+  }
+
+  /** The next process: only what is on the disk is left. */
+  fun restart() {
+    installation.storage.restart()
+    opener = newOpener()
+  }
+
+  /** No passphrase opens the file any more. */
+  fun damage() = main.writeText("damaged\n${main.readText()}")
+
+  /** Path under `databases` -> content. */
+  fun files(): Map<String, String> = databases.walk().filter { it.isFile }.associate { it.relativeTo(databases).path to it.readText() }
+
+  /** What of [old] (name -> content) is nowhere under `databases` in a file of the same name. */
+  fun lostFrom(old: Map<String, String>): List<String> {
+    val now = files().map { (path, content) -> path.substringAfterLast('/') to content }.toSet()
+    return old.filterNot { (name, content) -> name to content in now }.keys.toList()
+  }
+
+  private fun newOpener() = DatabaseOpener(
+    keys = { installation.keys().getOrCreatePassphrase() },
+    openDatabase = ::make,
+    files = DatabaseFiles(main),
+  )
+
+  private fun make(passphrase: ByteArray): FakeDatabase {
+    Thread.sleep(openingTakesMs)
+    failsToBeMade?.let { throw it }
+    return FakeDatabase(this, passphrase.decodeToString()).also { made += it }
+  }
+}
+
+/** The seam of 20.3: today the first screen asks the database, and nobody catches what it throws. */
+private fun Phone.launch(): Seen = runCatching { opener.open().also { it.ask() } }
+  .fold({ Seen.Opened(it) }, { Seen.Crashed(it.javaClass.simpleName) })
+
+/**
+ * The seam of 20.5: [saveCopy] hands the copy of the user's data over to the pending restore, [rename] moves a file and says
+ * whether it did. Today there is no such button, and the user does it in the settings of the phone: "clear data".
+ */
+@Suppress("UnusedParameter") // `rename` is for step 20.5: today nothing is kept, so nothing is renamed
+private fun Phone.startAfresh(saveCopy: () -> Unit = {}, rename: (File, File) -> Boolean = File::renameTo): Seen {
+  databases.deleteRecursively()
+  installation.storage.onDisk.clear()
+  installation.vault.keys.clear()
+  restart()
+  return launch().also { saveCopy() }
+}

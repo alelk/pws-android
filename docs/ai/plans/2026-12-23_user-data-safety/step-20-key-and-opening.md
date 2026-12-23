@@ -74,7 +74,89 @@ Android, а настоящие проверки — список в конце �
 - **L9** `OneDoorToDatabaseTest` — кто зовёт `Room.databaseBuilder`, `KeyManager`/`DatabaseKeys`, `PwsDatabaseProvider` == `KNOWN`.
 
 **Готово, когда:** требующие замки — `PENDING(20.2)` / `PENDING(20.3)` / `PENDING(20.5)`, у каждого строка красного доказательства.
-**Заметки исполнителя:** —
+**Заметки исполнителя**
+
+**Статус: done (2026-12-23)**, opus. Не коммичено. pws-core не тронут. Логи: `.gate/android-20.1*`.
+
+*Коммит 1 — перенос:* `security/DatabaseKeys.kt`, `DatabaseOpener.kt`, `DatabaseFiles.kt` (новые; последний вместо `initDatabase.kt`), `KeyManager.kt`,
+`PwsDatabaseProvider.kt`, `ktlint-baseline.xml` (минус две устаревшие записи), `AGENTS.md`, `docs/MODULES.md`.
+*Коммит 2 — замки:*
+
+| Файл | Тестов: зелёных / ждут |
+|------|------------------------|
+| `security/DatabaseKeysTest.kt` (L6), `security/InstallationTestSupport.kt` | 10 / 15 `PENDING(20.2)` |
+| `DatabaseOpenerTest.kt` (L7) | 5 / 5 `PENDING(20.3)`, 7 `PENDING(20.5)` |
+| `architecture/OnlyCopyIsNeverDeletedTest.kt` (L8) | 3 / 0; 25 строк с причинами, пол 8 |
+| `architecture/OneDoorToDatabaseTest.kt` (L9) | 2 / 2 `PENDING(20.3)`; 7 дверей, пол 12 |
+| `StorageNamesPinnedTest.kt`, `ScannedFile.kt` | + 4 имени хранения ключа |
+
+**Швы — менять только их, затем `xtest` → `test`:** 20.2 — `askForPassphrase()` в L6 и `FakeStorage`, если у `KeyStorage` появятся методы; 20.3 —
+`launch()` и `newOpener()` в L7; 20.5 — `startAfresh()` в L7.
+
+**Решения**
+
+- **O-20.1-1.** Шифрование (`AesGcmKey`) — в `DatabaseKeys.kt`, без Android: формат прежнего значения проверяется на JVM образцом, сделанным шагами
+  кода `881114d`. Base64 остался `android.util.Base64`: `java.util.Base64` нет до API 26.
+- **O-20.1-2.** `databaseExists` пока не используется (`@Suppress` с причиной), в `KeyManager` уже подключён.
+- **O-20.1-3.** `System.loadLibrary` — до ключа, как было, то есть вне `DatabaseOpener`.
+- **O-20.1-4.** Открытие старой базы без обработчика в L8 не повторяется: его держит `DamagedFileHandlersTest`.
+- **O-20.1-5.** В `KNOWN` L8 две записи `NOT SAFE`: `migrateDataFromPrevDatabase.kt` (уходит в 21.4) и `generateKey()` (K3, уходит в 20.2).
+
+**Красные доказательства** (снята пометка, код — после переноса; `android-20.1-red-final.txt`, `-red-L8L9.txt`; упали все 29)
+
+| Замок | Отказ |
+|-------|-------|
+| L6 окончательный отказ; временный | `<Lost>` / `<Unavailable>`, `but was:<Threw(AEADBadTagException)>`, `UnrecoverableKeyException` … |
+| L6 ошибка прошла ко 2-й, 3-й попытке | `<Ready(passphrase-of-v2)> but was:<Threw(…)>` |
+| L6 v1 есть, не читается; v1 нет | `<Unavailable>` / `<Lost>`, `but was:<Ready(new-passphrase-1)>` — это K1 |
+| L6 файла нет, значение не расшифровано (v1 читается; нет) | `<Ready(…)> but was:<Threw(AEADBadTagException)>` |
+| L6 **правило** | 18 сочетаний: новый ключ при живой базе |
+| L6 пара; без исключений | по 96 сочетаний с падением |
+| L6 без ключа ничего не меняется; старое не затёрто | по 24 сочетания: ключ Keystore заменён (K3) |
+| L6 диск полон; ключ не расшифровывает своё | `<Unavailable> but was:<Ready(…)>` (K4) |
+| L6 Keystore не создал ключ | `<Unavailable> but was:<Threw(ProviderException)>` |
+| L7 причины; не запомнена; `close` упал | `<Failed(NoSpace)> but was:<Crashed(SQLiteFullException)>` … |
+| L7 без ключа; чистая установка на полный диск | `Crashed(AEADBadTagException)`; `Opened` вместо `NoSpace` |
+| L7 «начать заново» × 7 (шов сегодня — «очистить данные») | файлов базы нет, старого значения нет, копия отдана последней |
+| L9 | ключ берут в 2 местах вместо 1; `onCreate` до экрана: `BackupManager`, `BackupFileActions`, `BundleImportActions` |
+
+**Выполнимость.** Временная реализация 20.2, 20.3, 20.5 (в репозиторий не вошла): L6 и L7 зелёные без правки ожиданий. 20 порч этой реализации
+пойманы все (`android-20.1-mut.txt`), 16 порч для зелёных сторожей — тоже (`android-20.1-mut-guards.txt`).
+
+**Gate** `.gate/android-gate.sh 20.1`: `exit=1`, упали ровно классы из `env-failures.txt`; detekt, ktlint, lint зелёные. **Не запускалось:** Robolectric
+(в том числе `KeyManagerTest`), настоящие Keystore и SQLCipher, release-сборки, устройство.
+
+**Дыры и противоречия плана** (нужно решение; «замок» — уже проверяется)
+
+*20.2*
+
+1. **Само чтение v1 может уничтожить v1.** `MasterKey.Builder.build()` создаёт ключ заново, если `containsAlias` = `false`, а на Android 14 это
+   `false` при любой ошибке Keystore (байткод). Предложение: сначала обычными `SharedPreferences` — есть ли запись; затем
+   `getKey("_androidx_security_master_key_")` не `null`; только потом `MasterKey`.
+2. **«Есть файл, значение не расшифровано» — а v1 читается.** У обновившихся с 3.2.x это тот же пароль, таблица же говорит Lost. Предложение:
+   пробовать v1 открытием базы. Замки допускают оба варианта.
+3. Отказ `commit()` оставляет значение в памяти `SharedPreferences`: повторный вопрос примет его за сохранённое. Замок; память нужно откатывать.
+4. База есть, v1 читается, сохранить не вышло: по плану Unavailable, хотя базу можно открыть. Предложение: Ready без сохранения. Замка нет.
+5. `SharedPreferences` не прочитал файл → он «пустой» (байткод) → Lost. Предложение: файл ненулевой, а записей нет → Unavailable.
+6. Пауза между попытками — параметр конструктора: иначе перебор сочетаний в L6 спит минутами.
+7. `getOrNull()` теперь в `DatabaseKeys.kt`: приёмочный grep вести по всей папке `security/`.
+
+*20.3*
+
+8. Отказ `commit()`: в таблице ключа — Unavailable, в таблице открытия — `NoSpace`. Замки требуют оба: Unavailable должен нести причину.
+9. «Всё остальное → `Unreadable`» сразу даёт «начать заново» при временных ошибках (`SQLiteDiskIOException`, `CantOpen`, `Locked`; полный диск при WAL
+   может прийти и так — не проверено). Предложение: `Unreadable` — только «не база», «повреждена» и отказ Room; прочее — как `KeyUnavailable`.
+10. `UnsatisfiedLinkError` из `loadLibrary` — `Error`, исходом не станет.
+11. `runLegacyMigration` берёт ключ сам и может создать новый. Предложение: ключ — от `DatabaseOpener`. Замок L9.
+12. Порядок запуска записан в `PendingRestoreWiringTest`: 20.3 его меняет, а план об этом не говорит.
+13. «`onBackup` при не-Ready ничего не пишет» (K6) не проверяет ни один замок.
+
+*20.5*
+
+14. **`PendingRestore.add` может обратиться к базе.** Файл от 3.8.1 без `original` → `installedBooks()` → база не открывается → `add` бросает, и «начать
+    заново» не сработает никогда. То же в п. 1 порядка запуска, до открытия. Нужно правило для `add` без базы.
+15. `pws.db` переносить **последним**: SQLite удаляет `-wal`, рядом с которым нет базы (опыт, SQLite 3.46). Замок.
+16. При `Unreadable` ключ исправен, и таблица вернёт прежний: «новый ключ» — отдельная операция `DatabaseKeys`. Замок.
 
 ---
 
