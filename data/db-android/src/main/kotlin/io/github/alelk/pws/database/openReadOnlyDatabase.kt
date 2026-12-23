@@ -1,10 +1,19 @@
 package io.github.alelk.pws.database
 
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteException
 import timber.log.Timber
 import java.io.File
 import android.database.sqlite.SQLiteDatabase as AndroidSQLiteDatabase
 import net.zetetic.database.sqlcipher.SQLiteDatabase as SQLCipherDatabase
+
+/**
+ * Android's default handler DELETES the file of a database that reports damage, and a previous database may be the
+ * only copy of the user's data. Ours only logs: the read still fails with the SQLite exception, the file stays.
+ */
+private val keepDamagedFile = DatabaseErrorHandler { db ->
+  Timber.e("previous database ${db.path} is damaged, the file is kept")
+}
 
 /**
  * Opens a previous on-disk database read-only as a [MigrationDbSource].
@@ -25,7 +34,12 @@ internal fun openReadOnlyDatabase(dbFile: File, passphrase: ByteArray): Migratio
 
   // 1. Try the plain SQLite driver (unencrypted legacy databases).
   val plain = runCatching {
-    val db = AndroidSQLiteDatabase.openDatabase(dbFile.toString(), null, AndroidSQLiteDatabase.OPEN_READONLY)
+    val db = AndroidSQLiteDatabase.openDatabase(
+      dbFile.toString(),
+      null,
+      AndroidSQLiteDatabase.OPEN_READONLY,
+      keepDamagedFile,
+    )
     try {
       // Probe the database — encrypted files open fine but throw on first access.
       db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst() }
@@ -47,7 +61,7 @@ internal fun openReadOnlyDatabase(dbFile: File, passphrase: ByteArray): Migratio
     Timber.i("openReadOnlyDatabase: $dbFile is SQLCipher-encrypted — opening with device passphrase")
   }
 
-  // 2. Fall back to SQLCipher (encrypted databases, 3.2.3+).
+  // 2. Fall back to SQLCipher (encrypted databases, 3.2.3+). Its default handler keeps the file.
   return runCatching {
     val db = SQLCipherDatabase.openDatabase(dbFile.absolutePath, passphrase, null, SQLCipherDatabase.OPEN_READONLY, null)
     db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst() }

@@ -399,7 +399,37 @@ debug-сборке: SDK там пишет отправку в logcat (`withLogs(
 **К сведению:** в rustore после сброса настроек импорт настроек старого приложения выполнится ещё раз (его отметка лежит там
 же). Это только вид экрана.
 **Готово, когда:** скан зелёный, CI зелёный.
-**Заметки исполнителя:** —
+**Заметки исполнителя**
+
+**Статус: done (2026-12-23)**. Не коммичено. Логи: `.gate/android-17.4*.log`. Robolectric-тест старой базы здесь не запускался
+(см. «not run»).
+
+*Код:* `ThemePreferences.kt`, `openReadOnlyDatabase.kt`.
+*Тесты:* `architecture/DamagedFileHandlersTest` (3, скан на JVM), `AppSettingsCorruptionTest` (1, JVM), `DamagedLegacyDatabaseTest`
+(2, Robolectric, `:data:db-android`).
+
+**Решения**
+
+- **O-17.4-1.** Проверка `app-settings` — обычный JVM-тест, а не Robolectric: настоящий делегат хранилища работает от `ContextWrapper`
+  с временной папкой. Идёт и здесь, и в CI. Делегат один на процесс: второй тест без Robolectric открывать его не должен.
+- **O-17.4-2.** Скан перечисляет все DataStore с признаком «есть обработчик» (точное равенство): новое хранилище требует решения.
+  Так же перечислены открытия базы системным драйвером; `openOrCreateDatabase` запрещён.
+- **O-17.4-3.** SQLCipher ничего не требует: его обработчик по умолчанию сразу выходит, когда в библиотеке есть шифрование
+  (`DefaultDatabaseErrorHandler.onCorruption` → `hasCodec()` → `return`, байткод 4.18.0), а `SupportHelper` передаёт ему `null`,
+  то есть `pws.db` тоже не удаляется.
+
+**Красные доказательства** (`.gate/android-17.4-red.log`, до исправления)
+
+| Замок | Отказ |
+|-------|-------|
+| `app-settings` из нулей | `CorruptionException` ← `InvalidProtocolBufferException` |
+| скан хранилищ | `missing: [(app-settings, true)]` |
+| скан открытий базы | `(openReadOnlyDatabase.kt, false)` |
+
+**Not run.** `DamagedLegacyDatabaseTest` (Robolectric не работает в песочнице): только скомпилирован, **красное доказательство не
+получено**. Проверить в CI или на macOS: `./gradlew :data:db-android:testRuDebugUnitTest --tests '*DamagedLegacyDatabaseTest'` —
+зелёный; убрать `keepDamagedFile` из `openDatabase` — оба сценария красные (файла нет). Способ порчи (страница таблицы
+`favorites` из `0xFF`) проверен на настольном SQLite: схема читается, `favorites` — `database disk image is malformed`.
 
 ---
 
