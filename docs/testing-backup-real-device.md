@@ -8,8 +8,26 @@
    to the KVB stream.
 2. Android transports that stream to Google Drive.
 3. On restore (first launch after reinstall / `bmgr restore`), `onRestore()` saves the YAML as
-   `files/pending_user_restore.yaml`.
-4. On next app launch `applyPendingRestoreIfNeeded()` reads the file, applies it, and deletes it.
+   `files/pending_user_restore.yaml` and, unchanged, as `files/pending_user_restore.original.yaml`.
+4. The app applies it by parts (`PendingRestore`): at startup and after every book install it restores the records of the
+   books that are installed, **once**, and replaces the file with what is left. When nothing is left the file is gone;
+   `original` stays.
+
+### Files in `filesDir`
+
+| File                                           | What it means                                                                               |
+|------------------------------------------------|---------------------------------------------------------------------------------------------|
+| `pending_user_restore.yaml`                    | not applied yet: records of books that are not installed                                    |
+| `pending_user_restore.original.yaml`           | the last copy as it came. Not there → the pending file was left by 3.4.0–3.8.1              |
+| `pending_user_restore.unreadable-<N>.yaml`     | the version with `versionCode` N could not parse it; the next version tries again           |
+| `pending_user_restore.superseded-<K>.yaml`     | a newer copy came instead of it. The app never reads it                                     |
+| `pending_user_restore.original-next.yaml`      | the app was killed while it was looking at a file of 3.4.0–3.8.1; the next launch goes on   |
+
+No copy is deleted because of an error. Errors go to AppMetrica as `pending_restore_unreadable`,
+`pending_restore_refused` (attribute `stage`: the section) and `pending_restore_failed` (`stage`: what the app was doing).
+
+A file of 3.4.0–3.8.1 is compared with the database at the first launch of a newer version: if any favorite, view, edited
+song or tag name of the installed books is already there, their part is taken for applied and only the rest is kept.
 
 ## Prerequisites
 
@@ -77,13 +95,20 @@ adb install output/compose/pws-app-release-<version>-ru.apk
 adb shell bmgr restore <TOKEN> com.alelk.pws.pwapp
 ```
 
-Android calls `PwsBackupAgent.onRestore()`, which writes `pending_user_restore.yaml` to the app's
-`filesDir`.
+Android calls `PwsBackupAgent.onRestore()`, which writes `pending_user_restore.yaml` and
+`pending_user_restore.original.yaml` to the app's `filesDir`.
 
 ### 6. Launch the app
 
-Open the app normally. On startup `applyPendingRestoreIfNeeded()` runs and imports the data. You
-should see favorites, tags, and history restored.
+Open the app normally and install a book the test data belongs to: until a book is installed, nothing is applied. You
+should see favorites, tags, and history of that book restored.
+
+### 7. Check that it is applied once
+
+1. Install only **one** of the books of the backup. Edit the restored song again, remove a favorite, delete a tag.
+2. Restart the app three times. Everything stays as you left it; `files/pending_user_restore.yaml` holds only the records
+   of the books that are not installed.
+3. Install another book of the backup: its favorites appear, the first book does not change.
 
 ## Monitoring
 
@@ -96,12 +121,15 @@ Key log tags: `PwsBackupAgent`, `BackupManagerService`, `FullBackup`.
 
 ## Checking the pending file directly
 
-Before launching the app (step 6), you can confirm the file was written:
+Before launching the app (step 6), you can confirm the files were written; later, what is still waiting:
 
 ```bash
 adb shell run-as com.alelk.pws.pwapp ls -la files/
 adb shell run-as com.alelk.pws.pwapp cat files/pending_user_restore.yaml
 ```
+
+If you put `pending_user_restore.yaml` there by hand, copy the same file to `pending_user_restore.original.yaml`, too:
+without it the app takes yours for a file of 3.4.0–3.8.1 and may decide that it has been applied already.
 
 ## Checking backup is enabled / transport
 
@@ -119,7 +147,8 @@ The active transport on a device with Google Play Services is typically
 |----------------------------------------------------------|------------------------------------------------------------------------------------------|
 | `bmgr run` produces no output and data is not restored   | Device is not signed in or backup is disabled in Settings                                |
 | `bmgr restore` exits immediately, no `onRestore` log     | Backup set token is wrong or backup hasn't uploaded yet (wait longer, re-run `bmgr run`) |
-| `pending_user_restore.yaml` exists but app shows no data | Check logcat for a parse error — YAML may be malformed                                   |
+| `pending_user_restore.yaml` exists but app shows no data | The books of its records are not installed; or the restore was refused — see the errors above |
+| `pending_user_restore.unreadable-<N>.yaml` appeared      | YAML may be malformed; this version does not try it again, the next one does             |
 | `run-as` fails                                           | APK is not debuggable (use debug or `debuggable true` release build)                     |
 
 ## What is NOT backed up (by design)

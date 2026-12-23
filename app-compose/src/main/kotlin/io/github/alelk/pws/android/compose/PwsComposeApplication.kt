@@ -109,6 +109,9 @@ class PwsComposeApplication : Application() {
     // gate opens in `finally` — a failed migration must never keep the app on the loading screen.
     applicationScope.launch {
       try {
+        // Before everything else: it compares a copy left by 3.8.1 with what is in the database, and neither the
+        // migration nor a new book may have added anything by then (plan 2026-12-23, DS6). Errors do not get out of it.
+        get<PendingRestore>().prepare()
         // Android lifecycle (L6 KNOWN): a failed flavor task is a non-fatal, a cancellation is not (rethrown first).
         try {
           flavorStartupTasks(GlobalContext.get())

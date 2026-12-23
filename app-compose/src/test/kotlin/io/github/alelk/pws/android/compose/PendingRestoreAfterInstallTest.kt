@@ -18,6 +18,7 @@ import io.github.alelk.pws.database.withPwsSchema
 import io.github.alelk.pws.domain.core.Color
 import io.github.alelk.pws.domain.core.Locale
 import io.github.alelk.pws.domain.core.Version
+import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.portable.BackupService
 import io.github.alelk.pws.portable.booklibrary.ImportBookBundleUseCase
 import io.github.alelk.pws.portable.model.Backup
@@ -57,12 +58,14 @@ class PendingRestoreAfterInstallTest :
           val importer = BookImporterImpl(ImportBookBundleUseCase(writer, ImportMomentClock))
           val books = BookObserveRepositoryImpl(db.bookDao())
           val installedBooks = InstalledBookRepositoryImpl(db.installedBookDao())
-          val pending = PwsBackupAgent.pendingRestoreFile(ctx)
-          pending.writeText(BackupService().writeAsString(pendingBackup()), Charsets.UTF_8)
+          val pending = File(ctx.filesDir, PendingRestore.FILE_NAME)
+          val pendingRestore =
+            pendingRestore(ctx.filesDir, NoOpTelemetry, { books }, { installedBooks }, { backupManager })
+          pendingRestore.accept(BackupService().writeAsString(pendingBackup()).toByteArray(Charsets.UTF_8))
 
           val steps = mutableListOf<String>()
           suspend fun applyAndSnapshot(title: String) {
-            PwsBackupAgent.applyPendingRestoreIfNeeded(ctx, books, installedBooks, backupManager)
+            pendingRestore.apply()
             steps += "#### $title -> pending file kept: ${pending.exists()}\n${db.dumpContentTables()}"
           }
 

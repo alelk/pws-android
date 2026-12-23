@@ -1,0 +1,213 @@
+package io.github.alelk.pws.android.compose
+
+import io.github.alelk.pws.domain.core.Color
+import io.github.alelk.pws.domain.core.Locale
+import io.github.alelk.pws.domain.core.Version
+import io.github.alelk.pws.domain.core.ids.BookId
+import io.github.alelk.pws.domain.telemetry.Telemetry
+import io.github.alelk.pws.domain.telemetry.TelemetryAttr
+import io.github.alelk.pws.portable.BackupService
+import io.github.alelk.pws.portable.model.Backup
+import io.github.alelk.pws.portable.model.BookPreference
+import io.github.alelk.pws.portable.model.Song
+import io.github.alelk.pws.portable.model.SongNumber
+import io.github.alelk.pws.portable.model.Tag
+import kotlinx.datetime.LocalDateTime
+import java.io.File
+import java.io.IOException
+
+internal const val VERSION = 51
+
+internal val BOOK_1 = BookId.parse("Book-1")
+internal val BOOK_2 = BookId.parse("Book-2")
+
+internal infix fun BookId.no(number: Int) = SongNumber(this, number)
+
+internal fun tag(name: String, vararg songs: SongNumber) = Tag(name, Color(1, 2, 3), songs.toSet())
+
+internal fun edit(number: SongNumber, lyric: String) = Song(
+  number = number,
+  version = Version(1, 0),
+  locale = Locale.RU,
+  name = "Mine",
+  lyric = lyric,
+)
+
+internal val METADATA = Backup.Metadata(createdAt = LocalDateTime(2026, 1, 1, 0, 0), source = "old phone")
+internal val VIEW_1 = Backup.HistoryEntry(BOOK_1 no 5, LocalDateTime(2026, 1, 2, 11, 0))
+internal val VIEW_2 = Backup.HistoryEntry(BOOK_2 no 7, LocalDateTime(2026, 1, 2, 10, 0))
+
+/** Every kind of record, for two books; a tag with songs of both; a tag without songs. */
+internal val OLD_PHONE = Backup(
+  metadata = METADATA,
+  songs = listOf(edit(BOOK_1 no 2, "my edit"), edit(BOOK_2 no 3, "my other edit")),
+  favorites = listOf(BOOK_1 no 1, BOOK_2 no 1, BOOK_1 no 3),
+  tags = listOf(tag("Mine", BOOK_1 no 1, BOOK_2 no 7), tag("Second only", BOOK_2 no 1), tag("Empty")),
+  bookPreferences = listOf(BookPreference(BOOK_1, 9), BookPreference(BOOK_2, 4)),
+  history = listOf(VIEW_2, VIEW_1),
+  settings = mapOf("app-theme" to "dark"),
+)
+
+/** The table "what to apply now / the rest" of the step file for Book-1 installed and Book-2 missing. */
+internal val PART_OF_BOOK_1 = Backup(
+  metadata = METADATA,
+  songs = listOf(edit(BOOK_1 no 2, "my edit")),
+  favorites = listOf(BOOK_1 no 1, BOOK_1 no 3),
+  tags = listOf(tag("Mine", BOOK_1 no 1), tag("Empty")),
+  bookPreferences = listOf(BookPreference(BOOK_1, 9)),
+  history = listOf(VIEW_1),
+  settings = mapOf("app-theme" to "dark"),
+)
+
+internal val REST_OF_BOOK_2 = Backup(
+  metadata = METADATA,
+  songs = listOf(edit(BOOK_2 no 3, "my other edit")),
+  favorites = listOf(BOOK_2 no 1),
+  tags = listOf(tag("Mine", BOOK_2 no 7), tag("Second only", BOOK_2 no 1)),
+  bookPreferences = listOf(BookPreference(BOOK_2, 4)),
+  history = listOf(VIEW_2),
+)
+
+/** The user's records of a backup, one line each: `null` and an empty list are the same, the order does not matter. */
+internal fun Backup.records(): List<String> = buildList {
+  songs.orEmpty().forEach { add("edit ${it.number.text()} ${it.lyric}") }
+  favorites.orEmpty().forEach { add("favorite ${it.text()}") }
+  tags.orEmpty().forEach { tag ->
+    add("tag ${tag.name} ${tag.color}")
+    tag.songs.forEach { add("tag ${tag.name} on ${it.text()}") }
+  }
+  bookPreferences.orEmpty().forEach { add("priority ${it.bookId}=${it.preference}") }
+  history.orEmpty().forEach { add("view ${it.songNumber.text()} at ${it.accessTimestamp}") }
+  settings.orEmpty().forEach { (key, value) -> add("setting $key=$value") }
+}.sorted()
+
+internal fun SongNumber.text() = "$bookId/$number"
+
+internal fun Backup.toBytes(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)
+
+/** Null when there is no such file: "absent" and "different" are both a failed comparison, not a crash of the test. */
+internal fun File.bytes(): List<Byte>? = if (isFile) readBytes().toList() else null
+
+internal fun File.backup(): Backup? = if (isFile) BackupService().readFromString(readText(Charsets.UTF_8)) else null
+
+/** The new phone: its folder, its database (what is installed, what the user has, what was restored), its telemetry. */
+internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
+  val pending = File(dir, "pending_user_restore.yaml")
+  val original = File(dir, "pending_user_restore.original.yaml")
+  fun unreadable(version: Int) = File(dir, "pending_user_restore.unreadable-$version.yaml")
+
+  val installed = books.toMutableSet()
+  var own = Backup()
+
+  /** What was committed to the database, in order. */
+  val restored = mutableListOf<Backup>()
+
+  /** Labels of the recorded errors. */
+  val errors = mutableListOf<String?>()
+
+  /** `stage` of the recorded errors, in the same order. */
+  val stages = mutableListOf<String?>()
+
+  var onInstalledBooks: suspend () -> Unit = {}
+  var onExportOwn: suspend () -> Unit = {}
+
+  /** Runs inside the transaction: an exception here rolls it back. */
+  var onRestore: suspend (Backup) -> Unit = {}
+
+  /** Runs right after the commit. */
+  var onRestored: suspend () -> Unit = {}
+
+  private val installedBooks: suspend () -> Set<BookId> = {
+    onInstalledBooks()
+    installed.toSet()
+  }
+  private val exportOwn: suspend () -> Backup = {
+    onExportOwn()
+    own
+  }
+  private val restore: suspend (Backup) -> Unit = {
+    onRestore(it)
+    restored += it
+    onRestored()
+  }
+  private val telemetry = object : Telemetry {
+    override fun recordError(throwable: Throwable, message: String?, attributes: Map<String, String>) {
+      errors += message
+      stages += attributes[TelemetryAttr.STAGE]
+    }
+    override fun log(message: String) = Unit
+    override fun event(name: String, params: Map<String, Any?>) = Unit
+    override fun setUserProperty(key: String, value: String?) = Unit
+  }
+
+  /** The app process of [version], with the production reader and writer. */
+  fun app(version: Int = VERSION) = PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry)
+
+  fun appWithFullDisk(): PendingRestore {
+    val write: (File, ByteArray) -> Unit = { _, _ -> throw IOException("no space left") }
+    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+  }
+
+  fun appThatCannotRead(version: Int): PendingRestore {
+    val read: (String) -> Backup = { throw IllegalArgumentException("unknown property") }
+    return PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry, read = read)
+  }
+
+  /**
+   * The app whose process is killed at [point]: 0 - before its first write, 1 - after it, 2 - before the second one...
+   * [Killed] is an `Error`, so nothing in the app runs after it, just like after a real kill.
+   */
+  fun appKilledAt(point: Int): PendingRestore {
+    var passed = 0
+    val survive = { if (passed++ == point) throw Killed() }
+    val write: (File, ByteArray) -> Unit = { file, bytes ->
+      survive()
+      writeDurably(file, bytes)
+      survive()
+    }
+    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+  }
+
+  /** Is there a file with exactly this copy, under whatever name? */
+  fun keeps(copy: Backup): Boolean = files().values.any { it == copy.toBytes().toList() }
+
+  fun files(): Map<String, List<Byte>?> = dir.listFiles().orEmpty().associate { it.name to it.bytes() }
+
+  /** A copy comes from the cloud to this version of the app. */
+  fun accept(backup: Backup) = app().accept(backup.toBytes())
+
+  /** What 3.4.0-3.8.1 leaves behind: the whole copy under the released name and nothing next to it. */
+  fun leaveFileOf381(backup: Backup) = pending.writeBytes(backup.toBytes())
+
+  /** One start of the app: the order is the one of the application - [PendingRestore.prepare] before anything else. */
+  suspend fun launchApp(app: PendingRestore = app()): PendingRestore {
+    app.prepare()
+    app.apply()
+    return app
+  }
+}
+
+internal class Killed : Error("the process was killed")
+
+internal typealias Act = suspend (PendingRestore) -> Unit
+internal typealias Check = suspend (Phone, Int) -> Unit
+
+/**
+ * Kills the app at every point of [act] in turn, each time on a new [phone], and hands the phone to [check]. Ends when
+ * [act] gets through alive; returns the number of points, for a floor.
+ */
+internal suspend fun killAtEveryWrite(phone: suspend () -> Phone, act: Act, check: Check): Int {
+  var point = 0
+  while (true) {
+    val killed = phone()
+    val survived = try {
+      act(killed.appKilledAt(point))
+      true
+    } catch (_: Killed) {
+      false
+    }
+    if (survived) return point
+    check(killed, point)
+    point++
+  }
+}
