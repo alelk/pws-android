@@ -9,22 +9,28 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 object PwsDatabaseProvider {
   @Volatile
-  private var INSTANCE: PwsDatabase? = null
+  private var opener: DatabaseOpener<PwsDatabase>? = null
 
-  fun getDatabase(context: Context): PwsDatabase = INSTANCE ?: synchronized(this) {
-    INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+  fun getDatabase(context: Context): PwsDatabase = opener(context).open()
+
+  private fun opener(context: Context): DatabaseOpener<PwsDatabase> = opener ?: synchronized(this) {
+    opener ?: newOpener(context.applicationContext).also { opener = it }
   }
 
-  private fun buildDatabase(context: Context): PwsDatabase {
+  private fun newOpener(context: Context): DatabaseOpener<PwsDatabase> {
     System.loadLibrary("sqlcipher")
-    initDatabase(context)
-    val passphrase = if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0)
-    return Room
-      .databaseBuilder(context.applicationContext, PwsDatabase::class.java, DATABASE_NAME)
-      .openHelperFactory(SelfHealingOpenHelperFactory(SupportOpenHelperFactory(passphrase), passphrase))
-      .withPwsSchema()
-      .build()
+    return DatabaseOpener(
+      keys = { if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0) },
+      openDatabase = { passphrase -> buildDatabase(context, passphrase) },
+      files = DatabaseFiles(context.getDatabasePath(DATABASE_NAME)),
+    )
   }
+
+  private fun buildDatabase(context: Context, passphrase: ByteArray): PwsDatabase = Room
+    .databaseBuilder(context, PwsDatabase::class.java, DATABASE_NAME)
+    .openHelperFactory(SelfHealingOpenHelperFactory(SupportOpenHelperFactory(passphrase), passphrase))
+    .withPwsSchema()
+    .build()
 
   private val legacyMigrationMutex = Mutex()
 

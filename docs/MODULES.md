@@ -70,7 +70,8 @@ app-compose/src/<flavor>/          flavor-specific overrides (ru / uk / full / r
 ```
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   PwsDatabaseProvider.kt           Room.databaseBuilder() + SupportOpenHelperFactory(passphrase)
-  initDatabase.kt                  creates the database directory
+  DatabaseOpener.kt                opens the database once and remembers it (no Android)
+  DatabaseFiles.kt                 the database file and its directory
   SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   migrateDataFromPrevDatabase.kt   user data from legacy database files
@@ -78,7 +79,8 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   MigrationDbSource.kt             one read interface over both SQLite drivers
   DbKeyConfig.kt                   XOR-obfuscated BuildConfig content key reconstruction
   PwsContentKey.kt                 public wrapper around it
-  security/KeyManager.kt           DB passphrase (Keystore AES-GCM key + SharedPreferences)
+  security/DatabaseKeys.kt         which DB passphrase is used and when a new one is made (no Android)
+  security/KeyManager.kt           its Android side (Keystore AES-GCM key + SharedPreferences)
   support/                         legacy DB schema helpers (1x/2x providers)
 ```
 

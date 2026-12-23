@@ -125,7 +125,8 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
 
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SQLCipher factory + withPwsSchema(); runs the legacy migration
-  ├ initDatabase.kt              creates the database directory, nothing else
+  ├ DatabaseOpener.kt            opens the database once and remembers it (no Android, JVM-testable)
+  ├ DatabaseFiles.kt             the database file and its directory
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   ├ migrateDataFromPrevDatabase.kt   user data from legacy database files; they are quarantined, not deleted
@@ -133,7 +134,8 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ MigrationDbSource.kt         one read interface over both SQLite drivers
   ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig content key reconstruction
   ├ PwsContentKey.kt             public wrapper around DbKeyConfig.keyHex()
-  ├ security/KeyManager.kt       DB passphrase, encrypted with an AES-GCM Keystore key, in SharedPreferences
+  ├ security/DatabaseKeys.kt     which DB passphrase is used and when a new one is made (no Android, JVM-testable)
+  ├ security/KeyManager.kt       its Android side: AES-GCM Keystore key, encrypted passphrase in SharedPreferences
   └ support/                     legacy DB schema readers (1x/2x providers)
 
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
