@@ -51,9 +51,15 @@ glue.
 ### Active plans (read first when relevant)
 
 **Current priority:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
-(lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md))
-— steps 10–16 after the [domain review](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md); touches
-`:data:content-delivery`, `:app-compose` adapters and `:data:db-android` tests here. Orchestrator entry: README §7.1, §8.
+(lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
+review results: [`R1…R29` table](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md) §8).
+**Steps 10–15 are done on branch `feature/domain-refactoring`** (stage commits here: 10.3 … 15.2; merge into `next` only after the owner's manual run).
+16.1 (docs) done; 16.2 hostile re-check and 16.3 acceptance pending. Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
+`UpdateInstalledBookUseCaseImpl`), `:app-compose` (`catchingFailure`, ratchet), `:data:db-android` (tests, DAO renames).
+**Not run** (sandbox linux-arm64): Robolectric tests of `:data:db-android` / `:app-compose` / `:data:content-delivery` incl. L3 compat
+(`NestedTransactionCompatModeTest`) and `CancellationInsideInstallTest`; Kotlin/Native / iOS; release builds (`assemble*Release`, R8) and e2e;
+manual check of the mine and backup → delete → restore on a device; pws-server (out of scope). Open owner questions: pws-core plan README §12.
+Orchestrator entry: README §7.1, §8.
 
 Previous: [`2026-09-30_architecture-refactoring`](docs/ai/plans/2026-09-30_architecture-refactoring/README.md) — done except
 step 08 (deferred, F3).

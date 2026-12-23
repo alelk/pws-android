@@ -11,9 +11,9 @@ The Android host carries **no business logic**. Its sole job is to bootstrap `pw
 │                                                                    │
 │  MainActivity                                                      │
 │     ├─ enableEdgeToEdge()                                          │
-│     ├─ DataStore  → collectAsState → DisplaySettings               │
+│     ├─ keep-screen-on window flag (AppRoot callback)               │
 │     ├─ *ExternalActions impls (share, intents, file pickers)       │
-│     └─ setContent { AppRoot(displaySettings, *actions, …) }        │
+│     └─ setContent { AppRoot(*actions, …) }                         │
 │                                                                    │
 │  :data:db-android                                                  │
 │     ├─ PwsDatabaseProvider (Room + SQLCipher)                      │
@@ -97,22 +97,35 @@ If `../pws-core` is absent, the build falls back to GitHub Packages Maven resolu
 
 ---
 
-## DisplaySettings (preferences) flow
+## Preferences flow
 
 ```text
-DataStore (Preferences)
-   │  ThemePreferences flows
-   ▼
-MainActivity { val theme by themePreferences.themeFlow.collectAsState(...) }
+DataStore (Preferences, one instance: appSettingsDataStore())
+   ▲ DataStoreUserPreferencesRepository   (adapter of the pws-core port UserPreferencesRepository)
    │
-   ▼
-AppRoot(displaySettings = DisplaySettings(theme, fontScale, …), …)
-   │
-   ▼
-Feature composables / ScreenModels read via parameters or CompositionLocal
+Observe/UpdateAppPreferencesUseCase  ──►  ScreenModels and AppRoot (pws-core :features)
 ```
 
-**Single owner rule:** all DataStore reads happen in `MainActivity`. Don't read DataStore from features in `pws-core` — they must stay platform-agnostic.
+`MainActivity` does not read DataStore; `AppRoot` observes the theme itself. The only platform effect left in the shell is `onKeepScreenOnChanged`.
+Key names live in `ThemePreferences.kt` (G3: never rename). `pws-app-preferences` has a single owner, `LegacyRuStoreEntitlementStore`.
+
+---
+
+## Errors, cancellation, transactions, time
+
+The domain contract is in [`../../pws-core/docs/ARCHITECTURE.md`](../../pws-core/docs/ARCHITECTURE.md) (*Error model*, *Transactions*) and
+[`../../pws-core/docs/DATA_FLOW.md`](../../pws-core/docs/DATA_FLOW.md). What this repo adds:
+
+- **One catching helper per module**, `catchingFailure { }` (`:data:content-delivery`, `:app-compose`): `CancellationException` first rethrown, an `Exception` becomes
+  `Result.failure`. A cancelled install / import / backup export is not a failure: no `recordError`, no `DownloadState.Error`. Ratchet: `AdapterCatchingRatchetTest`
+  (`app-compose`, `KNOWN_*` only shrinks). Known exceptions with a reason: the RuStore SDK boundary and AppMetrica activation still catch `Throwable` (an SDK may throw `Error`) —
+  open question for the owner (note O-11.2-6, step 11.2).
+- **Port results** in this repo are `Either<DomainError, T>` where the port is a pws-core repository (`BookCatalogRepositoryImpl` → `Infrastructure("fetch catalog", cause)`;
+  uninstall of a built-in book → `Validation(NotAllowed, "book")`, `NotFound(InstalledBook, id)`). Install progress stays a `Flow<DownloadState>`; `DownloadState.Error.message` is still an
+  English technical text shown as is (known; noted in step 14.2d of the domain refactoring plan).
+- **Transactions**: the Room provider (`PwsDatabaseProvider`) opens the database; transactions and after-commit listeners belong to pws-core `RoomTransactionRunner`. With SQLCipher
+  (`SupportOpenHelperFactory`, "compatibility mode") a nested block still joins the outer transaction — `NestedTransactionCompatModeTest` (Robolectric, owner's Mac).
+- **Time**: `Clock` comes from Koin (`ContentDeliveryModule` gives it to `ImportBookBundleUseCase`); `RuStoreCompatEntitlementRepository` still defaults to `Clock.System` (legacy, outside the pws-core ratchet).
 
 ---
 
@@ -130,4 +143,4 @@ See `AGENTS.md` § 3 for the table. Flavor source sets in `app-compose/src/<flav
 - [`../AGENTS.md`](../AGENTS.md) — full operational runbook
 - [`../../pws-core/AGENTS.md`](../../pws-core/AGENTS.md) — core library guide
 
-Last reviewed: 2026-06-17
+Last reviewed: 2026-12-23 (domain refactoring, stage 16.1)
