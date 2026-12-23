@@ -18,7 +18,8 @@ import java.io.File
  *
  * Scope (inventory 10.1 §2): `data/content-delivery/src/main` and every non-test source set of `app-compose`
  * (`main`, flavors, flavor × build type); comments stripped. Pure JVM — no Robolectric.
- * Floor: 21 lines in 11 files after 11.2 (was 28 lines in 14 files on 2026-12-22: app-compose 22, content-delivery 6).
+ * Floor: 19 lines in 10 files after 17.1 of plan 2026-12-23 (`PwsBackupAgent` went over to `catchingFailure`); 21 lines
+ * in 11 files after 11.2; 28 lines in 14 files on 2026-12-22.
  *
  * See it red: add `val x = runCatching { 1 }` to any file of `app-compose/src/main` and run
  * `./gradlew :app-compose:testRuDebugUnitTest --tests '*AdapterCatchingRatchetTest'`, then revert.
@@ -31,7 +32,7 @@ class AdapterCatchingRatchetTest :
       file.code.lines().filter { CATCHING.containsMatchIn(it) }.map { file.relativePath to it.trim() }
     }
 
-    test("L6 guard: every source set is scanned and today's places are found (floor 21 lines)") {
+    test("L6 guard: every source set is scanned and today's places are found (floor 19 lines)") {
       println("L6 android: sourceSets=$dirs files=${sources.size} lines=${hits.size}")
       REQUIRED_SOURCE_SETS.forEach {
         withClue("source set $it scanned") { (it in dirs) shouldBe true }
@@ -57,7 +58,7 @@ class AdapterCatchingRatchetTest :
     }
   })
 
-private const val MIN_LINES = 21
+private const val MIN_LINES = 19
 
 private val REQUIRED_SOURCE_SETS = listOf("main", "rustore", "ru", "uk", "full").map { "app-compose/src/$it" }
 
@@ -102,8 +103,6 @@ private val KNOWN_ANDROID_CATCHING: Map<String, Pair<Int, String>> = mapOf(
     (1 to "$PORT: module helper catchingFailure ($RETHROWN, then Exception -> Result.failure); backup/bundle ops"),
   "$APP/AndroidAppStartupTasks.kt" to
     (1 to "$LIFECYCLE: retryLegacyMigration -> telemetry non-fatal; $RETHROWN"),
-  "$APP/PwsBackupAgent.kt" to
-    (2 to "$LIFECYCLE: backup file parse (not suspend); restoreBackup (rethrows CancellationException in onFailure)"),
   "$APP/PwsComposeApplication.kt" to
     (1 to "$LIFECYCLE: flavorStartupTasks -> telemetry non-fatal; $RETHROWN"),
   "$APP/telemetry/AppMetricaTelemetry.kt" to
