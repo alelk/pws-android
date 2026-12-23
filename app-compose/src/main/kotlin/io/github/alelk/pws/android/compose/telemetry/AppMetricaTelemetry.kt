@@ -16,8 +16,10 @@ import io.github.alelk.pws.domain.telemetry.TelemetryPrivacy
  *
  * AppMetrica installs the global crash and ANR handlers itself when the SDK is activated, so this
  * class only carries the explicit surface: non-fatals, breadcrumbs, product events and user
- * properties. Everything it sends goes through [TelemetryPrivacy] first — no song text, user edit or
- * search query can reach the network even if a call site passes one by mistake.
+ * properties. Keys and values go through [TelemetryPrivacy] first.
+ *
+ * The message of an exception never leaves the phone: a caught error and a crash both pass
+ * [withoutMessages] — the former in [recordError], the latter in the crash transformer set by [activate].
  *
  * [sendError] (group id, message, throwable) and [putErrorEnvironment] are where a caught error goes: a seam for
  * `TelemetryCarriesNoMessageTest`, the SDK does not run on a plain JVM.
@@ -37,7 +39,7 @@ class AppMetricaTelemetry internal constructor(
     // The group id must be stable — a variable message would create a new error group per
     // occurrence and make the console useless.
     val groupId = message ?: (throwable::class.simpleName ?: "throwable")
-    sendError(groupId, groupId, throwable)
+    sendError(groupId, groupId, throwable.withoutMessages())
   }
 
   override fun log(message: String) {
@@ -102,6 +104,8 @@ class AppMetricaTelemetry internal constructor(
         val config = AppMetricaConfig.newConfigBuilder(apiKey)
           .withAppVersion(appVersion)
           .withCrashReporting(true)
+          // Crashes are sent by the SDK itself, past [recordError]: this is the one place to take their messages out.
+          .withCrashTransformer { it.withoutMessages() }
           .withAnrMonitoring(true)
           .withSessionsAutoTrackingEnabled(true)
           .withDataSendingEnabled(dataSendingEnabled)

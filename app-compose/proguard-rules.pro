@@ -24,6 +24,11 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# Сообщения исключений в телеметрию не уходят (plan 2026-12-23, DS11): вместо них — имя класса
+# (telemetry/WithoutMessages.kt), и по нему видно, что случилось. Без этого правила это «a», «b», «c».
+# -keepnames не мешает удалять неиспользуемые классы.
+-keepnames class * extends java.lang.Throwable
+
 # ── Атрибуты, нужные kotlinx.serialization в R8 full mode ────────────────────
 # Аннотации — чтобы -if-правила ниже вообще смогли увидеть @Serializable.
 # Signature — для generic-типов (List<Song>, Map<String, Tag>).

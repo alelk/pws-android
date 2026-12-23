@@ -86,6 +86,14 @@ RuStore (plan 2026-09-29):
 
 User properties: `flavor`, `bundle_variant`, `device_language`, `installed_books`.
 
+**Сообщения исключений не отправляются** — ни у пойманных ошибок, ни у падений: сообщение любой библиотеки может
+процитировать данные пользователя (парсер бэкапа цитирует текст песни). `Throwable.withoutMessages()`
+(`telemetry/WithoutMessages.kt`) заменяет сообщение на имя класса, копирует стек и причины (не глубже 8), отбрасывает
+`suppressed`; из сообщения SQLite остаётся только код (`code 787 SQLITE_CONSTRAINT_FOREIGNKEY`). Для пойманных ошибок
+функция вызывается в `recordError`, для падений — в `withCrashTransformer`. Поэтому в консоли класс любого исключения —
+`MessagelessThrowable`, а настоящий класс стоит в сообщении; читаемым в release его держит
+`-keepnames class * extends java.lang.Throwable`.
+
 Формулировки для пользователя — [`privacy-policy.md`](privacy-policy.md).
 
 ## 3. API-ключ

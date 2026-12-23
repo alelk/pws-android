@@ -2,6 +2,7 @@ package io.github.alelk.pws.android.compose.architecture
 
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 
@@ -25,6 +26,11 @@ class ProguardRulesTest :
     test("scan sees both proguard files") {
       files.map { it.relativePath } shouldContainAll
         listOf("app-compose/proguard-rules-rustore.pro", "app-compose/proguard-rules.pro")
+    }
+
+    test("the class names of exceptions are kept: telemetry sends them instead of the messages") {
+      val rules = files.single { it.relativePath == "app-compose/proguard-rules.pro" }.text.lines().map { it.trim() }
+      rules shouldContain "-keepnames class * extends java.lang.Throwable"
     }
 
     test("no wildcard-package -keep rules") {

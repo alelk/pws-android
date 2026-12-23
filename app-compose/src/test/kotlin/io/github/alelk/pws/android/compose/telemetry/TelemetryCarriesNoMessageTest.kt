@@ -27,8 +27,6 @@ import java.io.File
  *
  * A beacon word is planted in every place a [Throwable] can carry text, and everything handed to the SDK is searched
  * for it. Floor: the class and the stack must still be there — an empty report would hide the beacon just as well.
- *
- * `xtest … PENDING(17.3)` wait for `Throwable.withoutMessages()`; the expectations must not be edited then.
  */
 class TelemetryCarriesNoMessageTest :
   FunSpec({
@@ -55,23 +53,19 @@ class TelemetryCarriesNoMessageTest :
       parserError().stackTraceToString() shouldContain BEACON
     }
 
-    // PENDING(17.3)
-    xtest("the message of an error is not sent [PENDING(17.3)]") {
+    test("the message of an error is not sent") {
       send(inMessage).text shouldNotContain BEACON
     }
 
-    // PENDING(17.3)
-    xtest("the message of a cause is not sent [PENDING(17.3)]") {
+    test("the message of a cause is not sent") {
       send(inCause).text shouldNotContain BEACON
     }
 
-    // PENDING(17.3)
-    xtest("the message of a suppressed error is not sent [PENDING(17.3)]") {
+    test("the message of a suppressed error is not sent") {
       send(inSuppressed).text shouldNotContain BEACON
     }
 
-    // PENDING(17.3)
-    xtest("the error of the backup parser does not carry the song text out [PENDING(17.3)]") {
+    test("the error of the backup parser does not carry the song text out") {
       send(parserError()).text shouldNotContain BEACON
     }
 
