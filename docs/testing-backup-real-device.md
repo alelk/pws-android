@@ -20,9 +20,12 @@
 | `pending_user_restore.yaml`                    | not applied yet: records of books that are not installed                                    |
 | `pending_user_restore.original.yaml`           | the last copy as it came. Not there → the pending file was left by 3.4.0–3.8.1              |
 | `pending_user_restore.unreadable-<N>.yaml`     | the version with `versionCode` N could not parse it; the next version tries again           |
-| `pending_user_restore.superseded-<K>.yaml`     | a newer copy came instead of it. The app never reads it                                     |
+| `pending_user_restore.superseded-<K>.yaml`     | a newer copy came instead of it, or not all of it could be read. The app never reads it     |
 | `pending_user_restore.original-next.yaml`      | the app was killed while it was looking at a file of 3.4.0–3.8.1; the next launch goes on   |
 | `pending_user_restore.rest-next.yaml`          | the app was killed during a restore; the next launch deletes it and repeats the pass        |
+
+A manual import uses the same files: records of missing books go to `pending_user_restore.yaml` and wait there. A copy that goes to the
+cloud or to a file is the database plus this file.
 
 No copy is deleted because of an error. Errors go to AppMetrica as `pending_restore_unreadable`,
 `pending_restore_refused` (attribute `stage`: the section) and `pending_restore_failed` (`stage`: what the app was doing).

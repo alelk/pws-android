@@ -1,0 +1,217 @@
+@file:OptIn(ExperimentalTime::class)
+
+package io.github.alelk.pws.android.compose
+
+import android.content.Context
+import android.content.ContextWrapper
+import io.github.alelk.pws.android.compose.architecture.scanFiles
+import io.github.alelk.pws.android.compose.di.databaseModule
+import io.github.alelk.pws.android.compose.di.startupModule
+import io.github.alelk.pws.domain.book.command.CreateBookCommand
+import io.github.alelk.pws.domain.book.repository.BookReadRepository
+import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
+import io.github.alelk.pws.domain.booklibrary.model.InstalledBook
+import io.github.alelk.pws.domain.booklibrary.repository.InstalledBookObserveRepository
+import io.github.alelk.pws.domain.core.Color
+import io.github.alelk.pws.domain.core.Locale
+import io.github.alelk.pws.domain.core.NonEmptyString
+import io.github.alelk.pws.domain.core.Version
+import io.github.alelk.pws.domain.core.ids.BookId
+import io.github.alelk.pws.domain.core.ids.SongId
+import io.github.alelk.pws.domain.core.ids.SongNumberId
+import io.github.alelk.pws.domain.core.ids.TagId
+import io.github.alelk.pws.domain.core.transaction.NoopTransactionRunner
+import io.github.alelk.pws.domain.fakes.InMemoryCatalog
+import io.github.alelk.pws.domain.fakes.InMemoryFavoriteRepository
+import io.github.alelk.pws.domain.fakes.InMemoryHistoryRepository
+import io.github.alelk.pws.domain.fakes.InMemoryInstalledBookRepository
+import io.github.alelk.pws.domain.fakes.InMemorySongTagRepository
+import io.github.alelk.pws.domain.fakes.InMemoryTagRepository
+import io.github.alelk.pws.domain.fakes.TestClock
+import io.github.alelk.pws.domain.favorite.model.FavoriteSubject
+import io.github.alelk.pws.domain.song.command.CreateSongCommand
+import io.github.alelk.pws.domain.song.lyric.Lyric
+import io.github.alelk.pws.domain.song.lyric.Verse
+import io.github.alelk.pws.domain.songnumber.model.SongNumberLink
+import io.github.alelk.pws.domain.tag.command.CreateTagCommand
+import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
+import io.github.alelk.pws.domain.telemetry.Telemetry
+import io.github.alelk.pws.portable.backup.BackupSettingsPort
+import io.github.alelk.pws.portable.backup.ExportBackupUseCase
+import io.github.alelk.pws.portable.backup.RestoreBackupUseCase
+import io.github.alelk.pws.portable.model.SongNumber
+import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import org.koin.core.Koin
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import java.io.File
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+
+/**
+ * [BackupManager] and [PendingRestore] as the app's Koin modules put them together (step 19.5 of plan 2026-12-23), with the real use
+ * cases over the in-memory repositories of pws-core. The two call each other: [PendingRestore] compares a file of 3.8.1 with the
+ * **database**, and the copies that leave the phone are the database with the file. Mixed up, every file finds its own records
+ * and is thrown away as applied.
+ */
+class BackupWiringTest :
+  FunSpec({
+
+    val phones = mutableListOf<InstalledApp>()
+    afterTest { phones.onEach { it.close() }.clear() }
+    fun installedApp() = InstalledApp(tempdir()).also { phones += it }
+
+    test("a file of 3.8.1 that was never applied does not find itself in the export: it is applied, once") {
+      val phone = installedApp()
+      phone.install(BOOK_1)
+      phone.pendingFile.writeBytes(OLD_PHONE.toBytes())
+
+      phone.launch()
+
+      assertSoftly {
+        val own = phone.manager.exportDatabase("t")
+        own.records() shouldContainAll PART_OF_BOOK_1.records()
+        phone.pendingFile.backup()?.records() shouldBe REST_OF_BOOK_2.records()
+      }
+    }
+
+    test("a built-in tag of the phone with the name of the user's tag is not a trace of a file of 3.8.1") {
+      val phone = installedApp()
+      phone.install(BOOK_1)
+      phone.tagFromTheBook("Mine", BOOK_1 no 4)
+      phone.pendingFile.writeBytes(OLD_PHONE.toBytes())
+
+      withClue("the state under test") { phone.manager.exportDatabase("t").tags?.map { it.name to it.predefined } shouldBe listOf("Mine" to true) }
+      phone.launch()
+
+      phone.manager.exportDatabase("t").favorites shouldBe PART_OF_BOOK_1.favorites
+    }
+
+    test("the exported copy is the database and the rest; a favorite removed here is not in it") {
+      val phone = installedApp()
+      phone.install(BOOK_1)
+      phone.pending.accept(OLD_PHONE.toBytes())
+      phone.launch()
+      phone.manager.exportBackup("t").records() shouldBe OLD_PHONE.records()
+
+      phone.unfavorite(BOOK_1 no 3)
+
+      phone.manager.exportBackup("t").records().let {
+        it shouldNotContain "favorite Book-1/3"
+        it shouldContainAll REST_OF_BOOK_2.records()
+      }
+    }
+
+    test("clean phone, a file is imported, then the book is installed: the favorites are there") {
+      val phone = installedApp()
+      phone.launch()
+      phone.pending.import(OLD_PHONE.toText()).isWaiting shouldBe true
+      phone.launch() // restarted in between
+
+      phone.install(BOOK_2)
+      phone.pending.apply()
+
+      phone.manager.exportDatabase("t").favorites shouldBe REST_OF_BOOK_2.favorites
+    }
+
+    test("a manual import overwrites the user's text, a pending copy does not") {
+      val phone = installedApp()
+      phone.install(BOOK_1)
+      suspend fun text() = phone.manager.exportDatabase("t").songs?.single()?.lyric
+      phone.pending.import(PART_OF_BOOK_1.toText())
+      phone.pending.accept(PART_OF_BOOK_1.copy(songs = listOf(edit(BOOK_1 no 2, "from the old phone"))).toBytes())
+      phone.pending.apply()
+      text() shouldBe "my edit"
+
+      phone.pending.import(PART_OF_BOOK_1.copy(songs = listOf(edit(BOOK_1 no 2, "from the file"))).toText())
+      text() shouldBe "from the file"
+    }
+
+    test("only PendingRestore asks for the database alone: every copy that leaves the phone has the rest in it") {
+      val callers = scanFiles("app-compose/src/main").filter { "exportDatabase(" in it.code }.map { it.relativePath.substringAfterLast('/') }
+      callers.sorted() shouldBe listOf("BackupManager.kt", "PendingRestore.kt")
+    }
+  })
+
+private const val SONGS_IN_BOOK = 7
+
+/** The app's own graph over a database of fakes: [databaseModule] and [startupModule], with the repositories replaced. */
+private class InstalledApp(private val dir: File) {
+  private val catalog = InMemoryCatalog()
+  private val installed = InMemoryInstalledBookRepository()
+  private val tags = InMemoryTagRepository<TagId>()
+  private val songTags = InMemorySongTagRepository(tags, catalog.numbers, catalog.captions)
+  private val favorites = InMemoryFavoriteRepository(catalog.captions)
+  private val history = InMemoryHistoryRepository(catalog.captions)
+  private val tx = NoopTransactionRunner()
+  private val settings = object : BackupSettingsPort {
+    val stored = mutableMapOf<String, String>()
+    override suspend fun read(): Map<String, String> = stored.toMap()
+    override suspend fun apply(settings: Map<String, String>) = stored.putAll(settings)
+  }
+  private val context: Context = object : ContextWrapper(null) {
+    override fun getFilesDir(): File = dir
+  }
+
+  private val koin: Koin = koinApplication {
+    modules(
+      databaseModule,
+      startupModule(CompletableDeferred()),
+      module {
+        single<Context> { context }
+        single<Telemetry> { NoOpTelemetry }
+        single<BookReadRepository> { catalog.books }
+        single<InstalledBookObserveRepository> { installed }
+        single { ExportBackupUseCase(favorites, catalog.songs, tags, songTags, catalog.statistics, history, settings, tx, TestClock()) }
+        single {
+          RestoreBackupUseCase(
+            catalog.numbers, catalog.songs, catalog.songs, favorites, tags, tags, songTags, songTags, catalog.statistics, history, settings, tx,
+          )
+        }
+      },
+    )
+  }.koin
+
+  val pendingFile = File(dir, "pending_user_restore.yaml")
+  val manager: BackupManager get() = koin.get()
+  val pending: PendingRestore get() = koin.get()
+
+  /** [databaseModule] is one object for every graph and would hand its instances over to the next test. */
+  fun close() = koin.close()
+
+  suspend fun launch() {
+    pending.prepare()
+    pending.apply()
+  }
+
+  /** A book with songs number 1-7. */
+  suspend fun install(book: BookId) {
+    val name = NonEmptyString(book.toString())
+    catalog.books.create(CreateBookCommand(book, locales = listOf(Locale.RU), name = name, displayShortName = name, displayName = name))
+    (1..SONGS_IN_BOOK).forEach { number ->
+      val id = songId(book, number)
+      catalog.songs.create(CreateSongCommand(id, Locale.RU, NonEmptyString("Song $number"), Lyric(Verse(setOf(1), "text"))))
+      catalog.numbers.create(book, SongNumberLink(id, number))
+    }
+    installed.upsert(InstalledBook(book, BookInstallSource.DOWNLOADED, Instant.fromEpochMilliseconds(0), Version(1, 0)))
+  }
+
+  suspend fun tagFromTheBook(name: String, song: SongNumber) {
+    val id = TagId.Predefined("built-in")
+    tags.create(CreateTagCommand(id, name, Color(9, 9, 9)))
+    songTags.create(songId(song.bookId, song.number), id)
+  }
+
+  suspend fun unfavorite(song: SongNumber) {
+    favorites.remove(FavoriteSubject.BookedSong(SongNumberId(song.bookId, songId(song.bookId, song.number))))
+  }
+
+  private fun songId(book: BookId, number: Int) = SongId((if (book == BOOK_1) 0L else 100L) + number)
+}

@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import io.github.alelk.pws.android.compose.BackupManager
 import io.github.alelk.pws.android.compose.DataStoreBackupSettings
+import io.github.alelk.pws.android.compose.PendingRestore
 import io.github.alelk.pws.android.compose.appSettingsDataStore
 import io.github.alelk.pws.database.PwsDatabase
 import io.github.alelk.pws.database.PwsDatabaseProvider
@@ -23,5 +24,6 @@ internal val databaseModule = module {
   single<BackupSettingsPort> { DataStoreBackupSettings(get<DataStore<Preferences>>()) }
   single { ExportBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get<Clock>()) }
   single { RestoreBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-  single { BackupManager(get(), get()) }
+  // PendingRestore (startupModule) exports the database through BackupManager: `get()` inside the lambda breaks the circle.
+  single { BackupManager(get(), get()) { exportOwn -> get<PendingRestore>().exportWithPending(exportOwn) } }
 }

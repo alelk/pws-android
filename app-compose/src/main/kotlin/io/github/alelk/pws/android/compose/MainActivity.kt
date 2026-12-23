@@ -27,7 +27,6 @@ import io.github.alelk.pws.features.app.AppRoot
 import io.github.alelk.pws.features.booklibrary.BookLibraryExternalActions
 import io.github.alelk.pws.features.settings.SettingsExternalActions
 import io.github.alelk.pws.features.song.detail.SongDetailExternalActions
-import io.github.alelk.pws.portable.BackupService
 import org.koin.android.ext.android.get
 
 /** Shell wiring only: platform actions, telemetry consent and the pws-core [AppRoot]. */
@@ -40,7 +39,7 @@ class MainActivity : ComponentActivity() {
     val toaster = AndroidShellToaster(this)
     val urlActions = AndroidUrlActions(this, get(), toaster)
     val shareActions = AndroidShareActions(this, get(), toaster)
-    val backupActions = BackupFileActions(this, get<BackupManager>(), BackupService(), get(), toaster)
+    val backupActions = BackupFileActions(this, get<BackupManager>(), get<PendingRestore>(), get(), toaster)
     val bundleActions = BundleImportActions(get(), get(), toaster)
     val telemetryConsent = get<TelemetryConsentStore>()
     val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown"

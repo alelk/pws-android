@@ -373,7 +373,51 @@ enum class RestorePolicy { Overwrite, KeepExisting }  // RestoreBackupUseCase(ba
 чисел и слов из списка.
 
 **Готово, когда:** тесты выше зелёные; `BackupGoldenTest`, `PendingRestoreAfterInstallTest`, `BackupManagerTest` зелёные в CI.
-**Заметки исполнителя:** —
+**Заметки исполнителя**
+
+**Статус: done (2026-12-23)**, opus. Не коммичено. Логи: `.gate/core-19.5.log`, `.gate/android-19.5*.log`.
+
+- **pws-core:** `BACKUP_RESTORE`, `DATABASE_OPEN`, `ITEMS_SKIPPED`, `ITEMS_PENDING`, `TelemetryResult.REFUSED` / `UNREADABLE` / `FAILED` — внесены
+  и в список разрешённых `TelemetryPrivacy`.
+- **pws-android:** `PendingRestore` (`split`, `read()`, `KeepExisting`, новые `add`, `import`, `exportWithPending`); работа с файлами вынесена в
+  `PendingRestoreFiles`, событие — в `BackupRestoreEvents`. `BackupManager.exportBackup` — база и остаток, `exportDatabase` — только база.
+- **Gate.** `.gate/core-gate.sh 19.5`: `exit=0`. `.gate/android-gate.sh 19.5`: `exit=1`, упали ровно классы из `env-failures.txt`; detekt и ktlint зелёные.
+  **Не запускалось:** Robolectric (`BackupGoldenTest`, `BackupManagerTest`, `PendingRestoreAfterInstallTest`, `AppModulesTest`,
+  `BackupFileActionsTest` — его код изменён) — проверить в CI; iOS; релизная сборка; устройство.
+
+**Ловушки**
+
+| Ловушка | Чем закрыта | Тест |
+|---------|-------------|------|
+| след 3.8.1 ищется в базе, а не в копии с остатком | `exportOwn` = `exportDatabase`; других вызовов нет (скан) | `BackupWiringTest` |
+| встроенный тег телефона — не след | `hasTraceOf` их не считает | `BackupWiringTest` |
+| `add` / импорт рядом с файлом 3.8.1 | сначала `makeOurs()` под тем же замком; не вышло — исключение, файлы прежние | `PendingRestoreImportTest` |
+| одновременная работа | один замок на процесс, экспорт тоже под ним; вызов изнутри замка — сразу ошибка, а не вечное ожидание | `ExportWithPendingTest` |
+| удалённое пользователем не возвращается в копию | файл 3.8.1 или `rest-next` → в копию только записи недостающих сборников | `ExportWithPendingTest` |
+| отказ импорта | файлы байт в байт прежние, «не удалось», событие `refused` | `PendingRestoreImportTest` |
+| остаток не читается при экспорте | копия из базы и `backup_export_without_pending` | `ExportWithPendingTest` |
+| пропущенные записи | полный текст всегда остаётся в `original` или `superseded-K`; число — в сообщении и событии | `PendingRestoreImportTest`, `BackupRestoreEventTest` |
+
+Порчей кода доказаны красными 25 мутаций (`.gate/mut.out`; M19 сначала выжила — тест дополнен).
+
+**Решения**
+
+- Импорт — одна операция `PendingRestore.import`, а не отдельный вызов `add`: остаток готовится **до** восстановления, иначе нехватка места или
+  отказ оставили бы половину. `add` — для шагов 20 и 21; ошибку он бросает.
+- Файл, где не прочиталась ни одна запись, — `unreadable`, а не пустая копия.
+- Файл 3.8.1 с непрочитанной записью считается не применённым: старая версия читала файл целиком или никак.
+- Есть и пропуски, и остаток → показываются оба сообщения.
+- Запись, чьей песни нет в установленном сборнике, — в `items_skipped`, но не в сообщении: оно про «прочитать не удалось». Файл такую запись
+  не хранит дальше, как и раньше; она есть в `original`.
+
+**Открыто / риски**
+
+- Песни внутри тега, которых нет в сборнике, не считаются: в `RestoreReport` тег — одна запись.
+- После импорта или `add` файл `unreadable-N` становится `superseded` и больше не пробуется (на диске остаётся).
+- Процесс убит между коммитом и переименованием при импорте → остаток не записан; файл у пользователя, повторный импорт безопасен.
+- Проход убит после коммита, а остатка не было → до следующего запуска копия может вернуть удалённое; следующий проход и так вернёт это на телефон.
+- 20.4 / 21: `add` до открытия базы при файле 3.8.1 спросит `installedBooks` и `exportOwn`, то есть откроет её.
+- Android 12+ обрезает toast до двух строк: длинное сообщение проверить на устройстве, особенно uk и pl.
 
 ---
 

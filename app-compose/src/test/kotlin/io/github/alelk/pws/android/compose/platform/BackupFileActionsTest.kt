@@ -3,6 +3,7 @@ package io.github.alelk.pws.android.compose.platform
 import android.net.Uri
 import br.com.colman.kotest.FeatureSpec
 import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
+import io.github.alelk.pws.android.compose.ImportedBackup
 import io.github.alelk.pws.android.compose.R
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -58,13 +59,14 @@ class BackupFileActionsTest :
         ),
         operations = BackupFileActions.Operations(
           exportText = { exportText() },
-          restoreFromText = {
+          importText = {
             restoreFailure?.let { failure -> throw failure }
             restored += it
+            ImportedBackup(unread = 0, isWaiting = false)
           },
         ),
         telemetry = telemetry,
-        toaster = { toasts += it },
+        toaster = RecordingToaster(toasts),
       )
 
       val target: Uri = Uri.parse("content://documents/backup.pws")

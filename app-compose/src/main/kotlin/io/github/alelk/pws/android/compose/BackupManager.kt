@@ -2,6 +2,7 @@ package io.github.alelk.pws.android.compose
 
 import io.github.alelk.pws.portable.backup.ExportBackupUseCase
 import io.github.alelk.pws.portable.backup.RestoreBackupUseCase
+import io.github.alelk.pws.portable.backup.RestorePolicy
 import io.github.alelk.pws.portable.backup.RestoreReport
 import io.github.alelk.pws.portable.model.Backup
 
@@ -9,12 +10,25 @@ import io.github.alelk.pws.portable.model.Backup
  * The shell's entry to the backup use cases (`:portable-data`): the file picker ([platform.BackupFileActions]) and
  * Auto Backup ([PwsBackupAgent], [PendingRestore]) call it. A refused restore is thrown as [BackupRestoreRefused] and
  * has written nothing (the restore is one transaction).
+ *
+ * @param withPending adds the records that wait for their books to the export it is given ([PendingRestore.exportWithPending])
  */
-class BackupManager(private val export: ExportBackupUseCase, private val restore: RestoreBackupUseCase) {
+class BackupManager(
+  private val export: ExportBackupUseCase,
+  private val restore: RestoreBackupUseCase,
+  private val withPending: suspend (exportOwn: suspend () -> Backup) -> Backup,
+) {
 
-  suspend fun exportBackup(source: String): Backup = export(source)
+  /**
+   * The one export of every copy that leaves the database, by hand or to the cloud: the database and what waits for its books.
+   * Not for [PendingRestore] itself, which would find its own file in it.
+   */
+  suspend fun exportBackup(source: String): Backup = withPending { exportDatabase(source) }
 
-  suspend fun restoreBackup(backup: Backup): RestoreReport = restore(backup).fold(
+  /** The database alone. */
+  suspend fun exportDatabase(source: String): Backup = export(source)
+
+  suspend fun restoreBackup(backup: Backup, policy: RestorePolicy = RestorePolicy.Overwrite): RestoreReport = restore(backup, policy).fold(
     { throw BackupRestoreRefused(it.section, "Backup restore failed (${it.section}): ${it.message}") },
     { it },
   )

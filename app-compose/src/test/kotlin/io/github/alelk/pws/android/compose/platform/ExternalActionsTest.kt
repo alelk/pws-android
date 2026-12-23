@@ -46,7 +46,7 @@ class ExternalActionsTest :
         override fun event(name: String, params: Map<String, Any?>) = Unit
         override fun setUserProperty(key: String, value: String?) = Unit
       }
-      val toaster = ShellToaster { toasts += it }
+      val toaster = RecordingToaster(toasts)
     }
 
     feature("url, e-mail and share actions") {

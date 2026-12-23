@@ -59,7 +59,7 @@ class BackupRestoreRefusedTest :
       )
 
       val refused = shouldThrow<BackupRestoreRefused> {
-        BackupManager(export, restore).restoreBackup(Backup(bookPreferences = OLD_PHONE.bookPreferences))
+        BackupManager(export, restore) { it() }.restoreBackup(Backup(bookPreferences = OLD_PHONE.bookPreferences))
       }
 
       refused.section shouldBe "bookPreferences"

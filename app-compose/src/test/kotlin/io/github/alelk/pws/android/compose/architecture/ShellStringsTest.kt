@@ -2,6 +2,7 @@ package io.github.alelk.pws.android.compose.architecture
 
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import java.io.File
 
@@ -39,9 +40,38 @@ class ShellStringsTest :
       english.isNotEmpty() shouldBe true
       LOCALES.forEach { locale -> withClue("values-$locale") { keys("values-$locale") shouldBe english } }
     }
+
+    test("every plural exists in all shipped locales, in every form of the language, with its number") {
+      fun plurals(dir: String): Map<String, Map<String, String>> {
+        val xml = File(REPO_ROOT, "app-compose/src/main/res/$dir/strings.xml").readText()
+        return PLURALS.findAll(xml).associate { plural ->
+          val forms = PLURAL_FORM.findAll(plural.groupValues[2]).associate { it.groupValues[1] to it.groupValues[2] }
+          plural.groupValues[1] to forms
+        }
+      }
+      val english = plurals("values")
+      english.isNotEmpty() shouldBe true
+      val forms = mapOf("values" to setOf("one", "other")) + LOCALES.associate { "values-$it" to SLAVIC_FORMS }
+      forms.forEach { (dir, expected) ->
+        withClue(dir) {
+          val actual = plurals(dir)
+          actual.keys shouldBe english.keys
+          actual.values.forEach { plural ->
+            plural.keys shouldBe expected
+            plural.values.filterNot { "%1\$d" in it }.shouldBeEmpty()
+          }
+        }
+      }
+    }
   })
 
 private val STRING_NAME = Regex("""<string\s+name="([^"]+)"""")
+
+private val PLURALS = Regex("""<plurals\s+name="([^"]+)">(.*?)</plurals>""", RegexOption.DOT_MATCHES_ALL)
+private val PLURAL_FORM = Regex("""<item\s+quantity="([^"]+)">(.*?)</item>""")
+
+/** The forms Android asks for in Russian, Ukrainian and Polish; a missing one falls back to `other`. */
+private val SLAVIC_FORMS = setOf("one", "few", "many", "other")
 
 private val LOCALES = listOf("ru", "uk", "pl")
 

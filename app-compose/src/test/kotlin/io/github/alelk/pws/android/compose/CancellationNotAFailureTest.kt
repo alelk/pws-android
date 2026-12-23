@@ -3,6 +3,7 @@
 package io.github.alelk.pws.android.compose
 
 import io.github.alelk.pws.android.compose.platform.BackupFileActions
+import io.github.alelk.pws.android.compose.platform.RecordingToaster
 import io.github.alelk.pws.database.LegacyMigrationOutcome
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.kotest.assertions.throwables.shouldThrow
@@ -50,9 +51,9 @@ class CancellationNotAFailureTest :
     fun export(r: Recorder, exportText: suspend () -> String) = BackupFileActions(
       cacheDir = Files.createTempDirectory("pws-cancel").toFile(),
       streams = BackupFileActions.ContentStreams(openInput = { null }, openOutput = { null }),
-      operations = BackupFileActions.Operations(exportText = exportText, restoreFromText = {}),
+      operations = BackupFileActions.Operations(exportText = exportText, importText = { ImportedBackup(unread = 0, isWaiting = false) }),
       telemetry = r.telemetry,
-      toaster = { r.toasts += it },
+      toaster = RecordingToaster(r.toasts),
     )
 
     test("a cancelled backup export is rethrown: no toast, no telemetry error") {

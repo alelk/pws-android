@@ -17,7 +17,8 @@ class PwsBackupAgent : BackupAgent() {
 
   override fun onBackup(oldState: ParcelFileDescriptor, data: BackupDataOutput, newState: ParcelFileDescriptor) {
     // Key/value backup runs the app's Application (and so Koin) normally. Should Koin still be missing, write
-    // nothing: the transport keeps the previous backup data of this key.
+    // nothing: the transport keeps the previous backup data of this key. The startup may still be running: the export waits
+    // for its step with the pending file and knows a file that startup has not seen yet ([PendingRestore.exportWithPending]).
     val backupManager = GlobalContext.getOrNull()?.get<BackupManager>() ?: return
     val yaml = runBlocking {
       val backup = backupManager.exportBackup(source = "android-backup")
@@ -49,7 +50,7 @@ class PwsBackupAgent : BackupAgent() {
     versionCode = BuildConfig.VERSION_CODE,
     installedBooks = { emptySet() },
     exportOwn = { Backup() },
-    restore = { error("no database while a copy is being accepted") },
+    restore = { _, _ -> error("no database while a copy is being accepted") },
     telemetry = telemetry,
   )
 

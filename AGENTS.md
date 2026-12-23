@@ -115,9 +115,9 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ platform/                    Android side of the *ExternalActions (share, links, backup file, bundle import)
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
-  ├ BackupManager.kt             export / restore of user data (pws-core use cases)
+  ├ BackupManager.kt             export (database + what waits for its books) / restore of user data (pws-core use cases)
   ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy, on restore only stores it
-  ├ PendingRestore.kt            applies the copy from the old phone book by book (files: see its KDoc)
+  ├ PendingRestore.kt            copy from the old phone, manual import: applied book by book (files: see its KDoc)
   ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
   ├ telemetry/                   AppMetrica adapter; exception messages are stripped (WithoutMessages.kt)

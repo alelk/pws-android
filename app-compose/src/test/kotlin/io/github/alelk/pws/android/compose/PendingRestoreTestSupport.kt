@@ -6,12 +6,17 @@ import io.github.alelk.pws.domain.core.Version
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
+import io.github.alelk.pws.portable.BackupReading
 import io.github.alelk.pws.portable.BackupService
+import io.github.alelk.pws.portable.backup.RestorePolicy
+import io.github.alelk.pws.portable.backup.RestoreReport
 import io.github.alelk.pws.portable.model.Backup
 import io.github.alelk.pws.portable.model.BookPreference
 import io.github.alelk.pws.portable.model.Song
 import io.github.alelk.pws.portable.model.SongNumber
 import io.github.alelk.pws.portable.model.Tag
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import kotlinx.datetime.LocalDateTime
 import java.io.File
 import java.io.IOException
@@ -83,7 +88,25 @@ internal fun Backup.records(): List<String> = buildList {
 
 internal fun SongNumber.text() = "$bookId/$number"
 
-internal fun Backup.toBytes(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)
+internal fun Backup.toText(): String = BackupService().writeAsString(this)
+
+internal fun Backup.toBytes(): ByteArray = toText().toByteArray(Charsets.UTF_8)
+
+/** [toText] with one more favorite, which no version can read. */
+internal fun Backup.toTextWithBadRecord(): String {
+  val text = toText()
+  return text.replace("\nfavorites:\n", "\nfavorites:\n- bookId: \"Book-1\"\n  number: 0\n").also { it shouldNotBe text }
+}
+
+/** The report of a restore that has found everything in the catalogue. */
+internal fun foundWhole(copy: Backup) = RestoreReport(
+  songs = copy.songs.orEmpty().size,
+  favorites = copy.favorites.orEmpty().size,
+  tags = copy.tags.orEmpty().size,
+  bookPreferences = copy.bookPreferences.orEmpty().size,
+  history = copy.history.orEmpty().size,
+  themeRestored = copy.settings.orEmpty().isNotEmpty(),
+)
 
 /** Null when there is no such file: "absent" and "different" are both a failed comparison, not a crash of the test. */
 internal fun File.bytes(): List<Byte>? = if (isFile) readBytes().toList() else null
@@ -105,6 +128,12 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   /** What was committed to the database, in order. */
   val restored = mutableListOf<Backup>()
 
+  /** Whose word counted in each of [restored]. */
+  val policies = mutableListOf<RestorePolicy>()
+
+  /** The parameters of every `backup_restore` event, as they came. */
+  val events = mutableListOf<Map<String, Any?>>()
+
   /** Labels of the recorded errors. */
   val errors = mutableListOf<String?>()
 
@@ -117,6 +146,9 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   /** Runs inside the transaction: an exception here rolls it back. */
   var onRestore: suspend (Backup) -> Unit = {}
 
+  /** What the restore has found in the catalogue; by default - everything. */
+  var report: (Backup) -> RestoreReport = ::foundWhole
+
   /** Runs right after the commit. */
   var onRestored: suspend () -> Unit = {}
 
@@ -128,10 +160,12 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
     onExportOwn()
     own
   }
-  private val restore: suspend (Backup) -> Unit = {
-    onRestore(it)
-    restored += it
+  private val restore: suspend (Backup, RestorePolicy) -> RestoreReport = { copy, policy ->
+    onRestore(copy)
+    restored += copy
+    policies += policy
     onRestored()
+    report(copy)
   }
   private val telemetry = object : Telemetry {
     override fun recordError(throwable: Throwable, message: String?, attributes: Map<String, String>) {
@@ -139,7 +173,10 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
       stages += attributes[TelemetryAttr.STAGE]
     }
     override fun log(message: String) = Unit
-    override fun event(name: String, params: Map<String, Any?>) = Unit
+    override fun event(name: String, params: Map<String, Any?>) {
+      name shouldBe "backup_restore"
+      events += params
+    }
     override fun setUserProperty(key: String, value: String?) = Unit
   }
 
@@ -152,7 +189,7 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   }
 
   fun appThatCannotRead(version: Int, error: Throwable = IllegalArgumentException("bad property")): PendingRestore {
-    val read: (String) -> Backup = { throw error }
+    val read: (String) -> BackupReading = { throw error }
     return PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry, read = read)
   }
 
@@ -178,6 +215,12 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
 
   /** A copy comes from the cloud to this version of the app. */
   fun accept(backup: Backup) = app().accept(backup.toBytes())
+
+  /** The user picks a file with [copy]. */
+  suspend fun import(copy: Backup, app: PendingRestore = app()): ImportedBackup = app.import(copy.toText())
+
+  /** The copy that goes to the cloud or to a file. */
+  suspend fun export(app: PendingRestore = app()): Backup = app.exportWithPending { own }
 
   /** What 3.4.0-3.8.1 leaves behind: the whole copy under the released name and nothing next to it. */
   fun leaveFileOf381(backup: Backup) = pending.writeBytes(backup.toBytes())

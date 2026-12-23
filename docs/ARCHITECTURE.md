@@ -43,7 +43,7 @@ Single owner of:
 - **Preferences** via Jetpack DataStore (`ThemePreferences`)
 - **External-action implementations** (`platform/`: anything that needs `Context`, `Intent`, Android APIs)
 - **Backup/restore**: `BackupManager` (pws-core export / restore use cases), `PwsBackupAgent` (Android Backup), `PendingRestore` (applies
-  the copy from the old phone book by book); the YAML format is `BackupService` of `:portable-data`
+  the copy from the old phone and a manual import book by book; every exported copy is the database plus what still waits there); the YAML format is `BackupService` of `:portable-data`
 - **Flavor-specific code** (donation flows, store-specific bits)
 
 ### 2. Persistence layer — `:data:db-android`

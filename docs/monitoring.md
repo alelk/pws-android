@@ -67,7 +67,7 @@ Pending разрешается ровно один раз, в `MainActivity`:
 События: `screen_view`, `song_open`, `search` (только длина запроса + число результатов),
 `book_install`, `book_update`, `book_uninstall`, `book_import`, `onboarding_complete`,
 `paywall_shown`, `purchase`, `donation_prompt`, `premium_upsell_shown`, `entitlement_resolved`,
-`legacy_migration`.
+`legacy_migration`, `backup_restore`.
 
 RuStore (plan 2026-09-29):
 
@@ -83,6 +83,23 @@ RuStore (plan 2026-09-29):
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
   `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_settings_read_failed`,
   `flavor_startup_failed`.
+
+Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
+
+- `source`: `file` — пользователь выбрал файл; `cloud` — проход отложенного файла, то есть копия со старого телефона и то, что
+  ручной импорт оставил ждать своих сборников;
+- `result`: `ok`; `skipped` — восстановлено, но часть записей пропущена; `refused` — отказ базы, не записано ничего; `unreadable` — файл
+  не разобрался или в нём не прочиталась ни одна запись; `failed` — другой сбой (нет места, не открылась база);
+- `items_found` = `items_migrated` + `items_skipped` + `items_pending`. Чисел нет у `refused`, `unreadable`, `failed`;
+- `items_skipped` — записи, которые не удалось прочитать, и записи, чьей песни нет в установленном сборнике. Песни внутри тега не
+  считаются: тег — одна запись;
+- `items_pending` — ждут сборников. Тег с песнями и установленных, и недостающих сборников — запись в обеих частях.
+
+Проходу было нечего применять → события нет. Отказ повторяется при каждом запуске, пока файл ждёт. Исключение: данные добавили к
+файлу, в котором не всё прочиталось, → `skipped` с `items_migrated = 0`.
+
+Non-fatal: `pending_restore_failed` (`stage`), `pending_restore_refused` (`stage` — раздел), `pending_restore_unreadable`,
+`backup_import_failed`, `backup_export_failed`, `backup_export_without_pending` (копия сделана из одной базы: отложенный файл не прочитался).
 
 User properties: `flavor`, `bundle_variant`, `device_language`, `installed_books`.
 

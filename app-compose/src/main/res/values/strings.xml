@@ -5,6 +5,11 @@
   <string name="backup_saved">Backup saved</string>
   <string name="backup_export_failed">Export failed</string>
   <string name="backup_import_done">Import completed</string>
+  <string name="backup_import_done_waiting">Import completed. Data of songbooks that are not on this phone will appear once they are installed</string>
+  <plurals name="backup_import_done_unread">
+    <item quantity="one">Import completed, but %1$d record could not be read</item>
+    <item quantity="other">Import completed, but %1$d records could not be read</item>
+  </plurals>
   <string name="backup_import_failed">Import failed</string>
   <string name="bundle_imported">Bundle imported</string>
   <string name="bundle_import_failed">Bundle import failed</string>

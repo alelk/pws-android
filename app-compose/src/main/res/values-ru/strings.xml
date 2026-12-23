@@ -3,6 +3,13 @@
   <string name="backup_saved">Резервная копия сохранена</string>
   <string name="backup_export_failed">Не удалось экспортировать</string>
   <string name="backup_import_done">Импорт завершён</string>
+  <string name="backup_import_done_waiting">Импорт завершён. Данные сборников, которых нет на телефоне, появятся после их установки</string>
+  <plurals name="backup_import_done_unread">
+    <item quantity="one">Импорт завершён, но %1$d запись прочитать не удалось</item>
+    <item quantity="few">Импорт завершён, но %1$d записи прочитать не удалось</item>
+    <item quantity="many">Импорт завершён, но %1$d записей прочитать не удалось</item>
+    <item quantity="other">Импорт завершён, но %1$d записи прочитать не удалось</item>
+  </plurals>
   <string name="backup_import_failed">Не удалось импортировать</string>
   <string name="bundle_imported">Сборник импортирован</string>
   <string name="bundle_import_failed">Не удалось импортировать сборник</string>
