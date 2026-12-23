@@ -50,11 +50,14 @@ glue.
 
 ### Active plans (read first when relevant)
 
+**Current plan (in progress; В1–В7 accepted by default, README §12.3):**
+[`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost (restore from the
+old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. Step 17 is urgent: it should ship in 3.8.2.
+
 **Current priority:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
 (lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
 review results: [`R1…R29` table](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md) §8).
-**Steps 10–15 are done on branch `feature/domain-refactoring`** (stage commits here: 10.3 … 15.2; merge into `next` only after the owner's manual run).
-16.1 (docs) done; 16.2 hostile re-check and 16.3 acceptance pending. Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
+**Steps 10–16 are done and merged into `next`** (PR #110, released as 3.8.2-rc.1 on pws-core 4.0.0-rc.1). Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
 `UpdateInstalledBookUseCaseImpl`), `:app-compose` (`catchingFailure`, ratchet), `:data:db-android` (tests, DAO renames).
 **Not run** (sandbox linux-arm64): Robolectric tests of `:data:db-android` / `:app-compose` / `:data:content-delivery` incl. L3 compat
 (`NestedTransactionCompatModeTest`) and `CancellationInsideInstallTest`; Kotlin/Native / iOS; release builds (`assemble*Release`, R8) and e2e;
