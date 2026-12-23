@@ -15,7 +15,7 @@
 - **Primary module:** `:app-compose` (Jetpack Compose + Voyager + Koin).
 - **Cross-repo:** `../pws-core` is auto-linked as a Gradle composite build (see
   `settings.gradle.kts`). No `publishToMavenLocal` needed.
-- **Toolchain:** JDK 21 · AGP 8.x · Kotlin 2.3.x · Gradle wrapper (`./gradlew`).
+- **Toolchain:** JDK 21; versions — in `gradle/libs.versions.toml`; Gradle wrapper (`./gradlew`).
 
 ---
 
@@ -28,7 +28,7 @@
 | Build content-delivery module     | `./gradlew :data:content-delivery:assembleDebug`  |
 | Unit tests (db module)            | `./gradlew :data:db-android:testRuDebugUnitTest`  |
 | Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
-| E2E smoke (Maestro)               | `./e2e/scripts/run-local.sh --flavor ru`          |
+| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru`        |
 
 **Rule of thumb:** module-scoped tasks first. Only run app-wide `assemble` to verify integration
 before declaring work done.
@@ -39,12 +39,14 @@ before declaring work done.
 
 ## 3. Flavors
 
-| Flavor    | Content   | Package                                       | Store       |
-|-----------|-----------|-----------------------------------------------|-------------|
-| `ru`      | Russian   | `io.github.alelk.pws.app.compose` *(default)* | Google Play |
-| `uk`      | Ukrainian | `io.github.alelk.pws.app.compose.uk`          | Google Play |
-| `full`    | Combined  | `io.github.alelk.pws.app.compose.full`        | Google Play |
-| `rustore` | RuStore   | `io.github.alelk.pws.app`                     | RuStore     |
+| Flavor    | Books preinstalled in the APK | Package                              | Store       |
+|-----------|-------------------------------|--------------------------------------|-------------|
+| `ru`      | none *(default)*              | `com.alelk.pws.pwapp`                | Google Play |
+| `uk`      | a set, see the build script   | `com.alelk.pws.pwapp.uk`             | Google Play |
+| `full`    | none                          | `com.alelk.pws.pwapp.full`           | Google Play |
+| `rustore` | `PV3300`                      | `io.github.alelk.pws.app`            | RuStore     |
+
+Preinstalled books: `seedBooksByFlavor` in `app-compose/build.gradle.kts`. The table is checked by `AgentsFactsTest`.
 
 - ❌ **Do not change `applicationIdSuffix`** per flavor — users would see uninstall/reinstall
   confusion.
@@ -57,7 +59,7 @@ before declaring work done.
 MainActivity (Android)
   ├─ initialises Koin via PwsComposeApplication
   ├─ applies the keep-screen-on preference (window flag) when AppRoot reports it
-  ├─ constructs *ExternalActions impls (share, intents, file pickers)
+  ├─ builds the *ExternalActions of pws-core from platform/ (share, links, file pickers)
   └─ calls AppRoot(...)             ← from pws-core :features
         ↓
      (everything below lives in pws-core)
@@ -94,7 +96,7 @@ Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/MODULES.md`](d
 | Module                   | Purpose                                                                                           |
 |--------------------------|---------------------------------------------------------------------------------------------------|
 | `:app-compose`           | **Primary** — Compose host activity, DI bootstrap, DataStore, backup                              |
-| `:data:db-android`       | Android Room provider, SQLCipher integration, asset decryption, migrations                        |
+| `:data:db-android`       | Android Room provider, SQLCipher integration, content decrypt key, legacy DB migration            |
 | `:data:content-delivery` | Book catalog fetch (Ktor), download + verify + import of `.book.yaml.gz.enc` bundles, Koin wiring |
 
 Composite-built dependencies from `../pws-core`:
@@ -107,25 +109,32 @@ Composite-built dependencies from `../pws-core`:
 
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
-  ├ MainActivity.kt              activity + ExternalActions impls
-  ├ PwsComposeApplication.kt     Koin init + module wiring
+  ├ MainActivity.kt              activity + AppRoot wiring
+  ├ PwsComposeApplication.kt     telemetry, Koin start, pending restore + legacy migration at startup
+  ├ di/                          Koin modules; loading order in AppModules.kt
+  ├ platform/                    Android side of the *ExternalActions (share, links, backup file, bundle import)
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
-  ├ BackupManager.kt             backup orchestration
+  ├ BackupManager.kt             export / restore of user data (pws-core use cases)
+  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy, on restore only stores it
+  ├ PendingRestore.kt            applies the copy from the old phone book by book (files: see its KDoc)
+  ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
-  └ donation/                    flavor-specific donation flow
+  ├ telemetry/                   AppMetrica adapter; exception messages are stripped (WithoutMessages.kt)
+  └ donation/                    donation prompt state
 
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
-  ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SupportOpenHelperFactory(passphrase) + withPwsSchema()
-  ├ initDatabase.kt              first-launch asset extraction + sqlcipher_export
-  ├ migrateDataFromPrevDatabase.kt  3.2.2 → 3.3.0 migration of user data
-  ├ markBuiltInBooks.kt          marks built-in books as source=ASSET on first launch
+  ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SQLCipher factory + withPwsSchema(); runs the legacy migration
+  ├ initDatabase.kt              creates the database directory, nothing else
+  ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
+  ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
+  ├ migrateDataFromPrevDatabase.kt   user data from legacy database files; they are quarantined, not deleted
+  ├ openReadOnlyDatabase.kt      read-only access to legacy DB files (plain SQLite, then SQLCipher)
+  ├ MigrationDbSource.kt         one read interface over both SQLite drivers
+  ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig content key reconstruction
   ├ PwsContentKey.kt             public wrapper around DbKeyConfig.keyHex()
-  ├ openReadOnlyDatabase.kt      read-only access to legacy DB files
-  ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig key reconstruction
-  ├ databaseCallbacks.kt         Room callbacks
-  ├ security/KeyManager.kt       passphrase lifecycle (EncryptedSharedPreferences)
-  └ support/                     legacy DB schema helpers (2x/1x providers)
+  ├ security/KeyManager.kt       DB passphrase, encrypted with an AES-GCM Keystore key, in SharedPreferences
+  └ support/                     legacy DB schema readers (1x/2x providers)
 
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ├ ContentKeyProvider.kt        fun interface — decouples encryption key from db-android
@@ -133,7 +142,7 @@ data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ├ catalog/                     BookCatalogRepositoryImpl (Ktor → books-catalog.json → BookCatalogEntry), MultiSourceBookCatalogRepository,
   │                              PreferredCatalogSourceStore (+ SharedPrefs impl)
   ├ install/
-  │   ├ BookImporterImpl.kt      BookBundle → Room transaction
+  │   ├ BookImporterImpl.kt      BookBundle → pws-core ImportBookBundleUseCase (one transaction)
   │   ├ InstallBookUseCaseImpl.kt  download (Ktor+progress) → verify SHA-256 → decrypt → import
   │   ├ UninstallBookUseCaseImpl.kt   deletion; blocks ASSET source
   │   ├ UpdateInstalledBookUseCaseImpl.kt  re-download + import (implements pws-core `UpdateInstalledBookUseCase`)
@@ -149,29 +158,24 @@ e2e/                             Maestro E2E flows + reports
 
 ### External actions (Android interop)
 
-Features in `pws-core` are platform-agnostic. Android-specific actions (share, intents, file
-picker, …) are exposed via `*ExternalActions` interfaces **defined in `pws-core`** and **implemented
-in `MainActivity.kt`**.
+Features in `pws-core` are platform-agnostic. Android-specific actions (share, links, file picker, …) are passed in as
+`*ExternalActions` data classes of callbacks **declared in `pws-core`**; the Android implementations live in `platform/`,
+and `MainActivity.kt` puts them together.
 
 ```kotlin
 // in MainActivity.kt
-val songDetailActions = object : SongDetailExternalActions {
-    override fun shareSong(text: String) { /* Android Intent.ACTION_SEND */
-    }
-    override fun openUrl(url: String) { /* CustomTabsIntent / Intent.ACTION_VIEW */
-    }
-}
+val shareActions = AndroidShareActions(this, get(), toaster)
 
 AppRoot(
-    songDetailExternalActions = songDetailActions,
+    songDetailExternalActions = remember { SongDetailExternalActions(shareText = shareActions::shareText) },
     settingsExternalActions = settingsActions,
-    onKeepScreenOnChanged = { keep -> /* window FLAG_KEEP_SCREEN_ON */ },
+    onKeepScreenOnChanged = ::setKeepScreenOn,
     …
 )
 ```
 
-If a feature needs a new Android-only capability, add the callback to the relevant `ExternalActions`
-interface in `pws-core`, then implement it here.
+If a feature needs a new Android-only capability, add the callback to the relevant `ExternalActions` class in `pws-core`,
+implement it in `platform/`, wire it in `MainActivity.kt`.
 
 ### Preferences (DataStore behind a port)
 
@@ -199,7 +203,7 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 
 ### Architecture
 
-- ❌ **No Android-specific calls inside `pws-core`** — expose an `ExternalActions` interface in
+- ❌ **No Android-specific calls inside `pws-core`** — expose an `ExternalActions` callback in
   `pws-core` and implement it here.
 - ✅ **Domain + UI lives in `pws-core` first**; this repo only adds Android glue.
 - ✅ **Use Composite build** — never edit Maven-cached `pws-core` JARs to fix Android issues; edit
@@ -281,8 +285,8 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 2. **UI state** + `ScreenModel` → `pws-core:features` (see `pws-core/AGENTS.md` § 7 for ScreenModel
    rules).
 3. If an **Android-only API** is needed (share, intent, file picker, biometric…) → add the callback
-   to the relevant `ExternalActions` interface in `pws-core`.
-4. **Implement** that callback in `MainActivity.kt`.
+   to the relevant `ExternalActions` class in `pws-core`.
+4. **Implement** that callback in `platform/` and wire it in `MainActivity.kt`.
 5. **Test** with `./gradlew :app-compose:assembleRuDebug` and an E2E flow.
 
 ### Change DB schema
@@ -311,7 +315,7 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 | Doc directory overview                                  | [`docs/README.md`](docs/README.md)                     |
 | Android-side architecture (host, DI, DataStore, backup) | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)         |
 | Module inventory                                        | [`docs/MODULES.md`](docs/MODULES.md)                   |
-| DB encryption, asset crypto, Keystore                   | [`docs/data-security.md`](docs/data-security.md)       |
+| DB encryption, bundle crypto, Keystore                  | [`docs/data-security.md`](docs/data-security.md)       |
 | Release / signing / CI workflow                         | [`docs/release-workflow.md`](docs/release-workflow.md) |
 | **In-flight plans (read first when relevant!)**         | [`docs/ai/plans/`](docs/ai/plans/)                     |
 | Cross-repo context (modules, conventions)               | [`../pws-core/AGENTS.md`](../pws-core/AGENTS.md)       |

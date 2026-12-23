@@ -158,6 +158,6 @@ The active transport on a device with Google Play Services is typically
 The `data_extraction_rules.xml` / `backup_rules.xml` exclude:
 
 - `pws.db*` — encrypted database (Keystore key is device-specific, unusable on another device)
-- `pws_db_security*.xml` — DataStore file holding the Keystore-protected DB password
+- `pws_db_security*.xml` — SharedPreferences files holding the DB password
 
 Only the YAML backup produced by `PwsBackupAgent` is sent to Google.

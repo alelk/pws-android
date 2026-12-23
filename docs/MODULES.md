@@ -7,7 +7,7 @@ Current modules from `settings.gradle.kts` and their responsibilities.
 | Module                   | Purpose                                                                        |
 |--------------------------|--------------------------------------------------------------------------------|
 | `:app-compose`           | **Primary host.** Compose Activity, DI bootstrap, DataStore, backup, donations |
-| `:data:db-android`       | Android Room provider, SQLCipher integration, asset decryption, migrations     |
+| `:data:db-android`       | Android Room provider, SQLCipher integration, content key, legacy migration    |
 | `:data:content-delivery` | Book catalog (Ktor HTTP), encrypted bundle download + import, Koin DI wiring   |
 
 ## Composite-build dependencies (from `../pws-core`)
@@ -30,18 +30,16 @@ resolve via GitHub Packages.
 
 ```text
 :app-compose ──► :data:db-android
-            │     ├► pws-core :data:repo-room ─► pws-core :data:db-room ─► pws-core :domain
-            │     └► markBuiltInBooks.kt, PwsContentKey.kt
+            │     └► pws-core :data:db-room, :domain, :portable-data
             │
             ├► :data:content-delivery
-            │     ├► pws-core :domain (BookCatalogRepository, InstallBookUseCase interfaces)
-            │     ├► pws-core :data:db-room (PwsDatabase DAOs)
-            │     ├► pws-core :portable-data (BundleSerializer, BundleCrypto, CatalogSerializer)
-            │     └── Ktor CIO, room-ktx
+            │     ├► pws-core :domain (repository and use-case interfaces; writes go through BookContentWriter)
+            │     ├► pws-core :portable-data (ImportBookBundleUseCase, BundleSerializer, BundleCrypto)
+            │     └── Ktor CIO
             │
+            ├► pws-core :data:repo-room ─► pws-core :data:db-room ─► pws-core :domain
             ├► pws-core :features ─► pws-core :domain, :core:navigation
-            ├► pws-core :portable-data ─► pws-core :domain
-            └► pws-core :api:client (DI-selected, currently unused on Android)
+            └► pws-core :portable-data ─► pws-core :domain
 ```
 
 Direction rule: `:app-compose` and data modules depend on `pws-core` modules. **Never the other way
@@ -53,12 +51,17 @@ around.** `pws-core` must not import Android types.
 
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
-  MainActivity.kt                  activity + ExternalActions impls (does not read DataStore)
-  PwsComposeApplication.kt         Koin init + module wiring
+  MainActivity.kt                  activity + AppRoot wiring (does not read DataStore)
+  PwsComposeApplication.kt         telemetry, Koin start, startup order
+  di/                              Koin modules
+  platform/                        Android side of the pws-core *ExternalActions
   ThemePreferences.kt              DataStore keys / serialisers
-  BackupManager.kt                 backup orchestration
+  BackupManager.kt                 export / restore of user data
+  PwsBackupAgent.kt                Android Backup agent
+  PendingRestore.kt                applies the copy from the old phone book by book
+  telemetry/                       AppMetrica adapter, consent
   CatchingFailure.kt               the module's one catching helper (cancellation rethrown first)
-  donation/                        flavor-specific donation flow
+  donation/                        donation prompt state
 app-compose/src/<flavor>/          flavor-specific overrides (ru / uk / full / rustore)
 ```
 
@@ -67,12 +70,15 @@ app-compose/src/<flavor>/          flavor-specific overrides (ru / uk / full / r
 ```
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   PwsDatabaseProvider.kt           Room.databaseBuilder() + SupportOpenHelperFactory(passphrase)
-  initDatabase.kt                  first-launch asset extraction + sqlcipher_export
-  migrateDataFromPrevDatabase.kt   3.2.2 → 3.3.0 migration of user data
+  initDatabase.kt                  creates the database directory
+  SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
+  discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
+  migrateDataFromPrevDatabase.kt   user data from legacy database files
   openReadOnlyDatabase.kt          read-only access to legacy DB files
-  DbKeyConfig.kt                   XOR-obfuscated BuildConfig key reconstruction
-  databaseCallbacks.kt             Room callbacks
-  security/KeyManager.kt           passphrase lifecycle (EncryptedSharedPreferences)
+  MigrationDbSource.kt             one read interface over both SQLite drivers
+  DbKeyConfig.kt                   XOR-obfuscated BuildConfig content key reconstruction
+  PwsContentKey.kt                 public wrapper around it
+  security/KeyManager.kt           DB passphrase (Keystore AES-GCM key + SharedPreferences)
   support/                         legacy DB schema helpers (1x/2x providers)
 ```
 
@@ -85,7 +91,7 @@ data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   catalog/                           BookCatalogRepositoryImpl (Ktor GET → books-catalog.json → BookCatalogEntry),
                                      MultiSourceBookCatalogRepository, PreferredCatalogSourceStore (+ SharedPrefs impl)
   install/
-    BookImporterImpl.kt              BookBundle → Room transaction
+    BookImporterImpl.kt              BookBundle → pws-core ImportBookBundleUseCase (one transaction)
     InstallBookUseCaseImpl.kt        download (Ktor+onDownload progress) → SHA-256 → decrypt → import
     UninstallBookUseCaseImpl.kt      deletion; guards ASSET source
     UpdateInstalledBookUseCaseImpl.kt  re-download + import (pws-core UpdateInstalledBookUseCase)
@@ -101,9 +107,9 @@ downloader. `InstallBookUseCase`, `UninstallBookUseCase` and `UpdateInstalledBoo
 
 ```
 e2e/
-  flows/        Maestro flow YAMLs
-  scripts/      run-local.sh launcher
-  config/       test config
+  flows/        Maestro flow YAMLs (compose/ — the app; smoke/ — the first, text-based suite)
+  scripts/      run-compose.sh (flows/compose), run-local.sh (flows/smoke)
+  config/       app ids, selectors, timeouts
   reports/      generated reports (ignore)
 ```
 
@@ -116,6 +122,6 @@ e2e/
 | Build `:data:content-delivery`    | `./gradlew :data:content-delivery:assembleDebug`  |
 | Test `:data:db-android`           | `./gradlew :data:db-android:testRuDebugUnitTest`  |
 | Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
-| E2E smoke (Maestro, RU flavor)    | `./e2e/scripts/run-local.sh --flavor ru`          |
+| E2E smoke (Maestro, RU flavor)    | `./e2e/scripts/run-compose.sh --flavor ru`        |
 
-Last reviewed: 2026-12-23 (domain refactoring, stage 16.1)
+Last reviewed: 2026-12-23 (user data safety, stage 18.3)

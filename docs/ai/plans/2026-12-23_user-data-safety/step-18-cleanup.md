@@ -153,7 +153,18 @@ related: [ README.md, findings.md ]
 
 **Готово, когда:** тест зелёный и дважды доказан красным; `grep -rn "sqlcipher_export\|dbz.enc\|fetch-db\|initDatabase()" docs/*.md AGENTS.md`
 не находит описаний старого устройства.
-**Заметки исполнителя:** —
+**Заметки исполнителя:** сделано 2026-12-23.
+
+- Пункты 1–4 выполнены; `docs/data-security.md` переписан заново. `docs/testing-backup-real-device.md` про «удаляет файл» уже был
+  поправлен на шаге 17.
+- `AgentsFactsTest`: 105 упоминаний (пол 60); исключения — `PwsSchema.kt`, `DbTypeConverters.kt` (pws-core), `SKILL.md`; `.claude/`,
+  `.junie/` не индексируются. Карта сверяется точным равенством.
+- Красным доказан: старый пакет `ru` → «Values differed at keys ru»; `markBuiltInBooks.kt` → «Not found: (AGENTS.md,
+  markBuiltInBooks.kt)». На документах до правки были красными оба теста.
+- Сверх плана: в `app-compose/build.gradle.kts` читаемые тестом документы объявлены входами unit-тестов (иначе правка одного
+  документа оставляет тест UP-TO-DATE). Исправлены и другие неверные факты в тех же документах (E2E, `*ExternalActions`, секреты и
+  seed-books в `release-workflow.md`, граф модулей).
+- Gate: `exit=1` только на классах из `.gate/env-failures.txt`. Robolectric-тесты здесь не запускались.
 
 ---
 

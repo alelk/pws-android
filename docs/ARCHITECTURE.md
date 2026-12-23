@@ -7,19 +7,19 @@ The Android host carries **no business logic**. Its sole job is to bootstrap `pw
 │  pws-android  (this repo)                                          │
 │                                                                    │
 │  PwsComposeApplication                                             │
-│     └─ startKoin { modules(coreModules + androidModules) }         │
+│     └─ startKoin { modules(appModules(…)) }                        │
 │                                                                    │
 │  MainActivity                                                      │
 │     ├─ enableEdgeToEdge()                                          │
 │     ├─ keep-screen-on window flag (AppRoot callback)               │
-│     ├─ *ExternalActions impls (share, intents, file pickers)       │
+│     ├─ *ExternalActions from platform/ (share, links, files)       │
 │     └─ setContent { AppRoot(*actions, …) }                         │
 │                                                                    │
 │  :data:db-android                                                  │
 │     ├─ PwsDatabaseProvider (Room + SQLCipher)                      │
 │     ├─ KeyManager (Keystore-backed passphrase)                     │
 │     ├─ DbKeyConfig (XOR-obfuscated BuildConfig key)                │
-│     └─ initDatabase / migrateDataFromPrevDatabase                  │
+│     └─ migrateDataFromPrevDatabase (legacy files)                  │
 └────────────────────────────────────────────────────────────────────┘
          │
          │ (composite Gradle build)
@@ -41,23 +41,25 @@ Single owner of:
 - **Activity lifecycle** (`MainActivity`)
 - **DI bootstrap** (`PwsComposeApplication` → Koin)
 - **Preferences** via Jetpack DataStore (`ThemePreferences`)
-- **External-action implementations** (anything that needs `Context`, `Intent`, Android APIs)
-- **Backup/restore** (`BackupManager`, `BackupService`) — wraps `:portable-data` from `pws-core`
+- **External-action implementations** (`platform/`: anything that needs `Context`, `Intent`, Android APIs)
+- **Backup/restore**: `BackupManager` (pws-core export / restore use cases), `PwsBackupAgent` (Android Backup), `PendingRestore` (applies
+  the copy from the old phone book by book); the YAML format is `BackupService` of `:portable-data`
 - **Flavor-specific code** (donation flows, store-specific bits)
 
 ### 2. Persistence layer — `:data:db-android`
 
-Android-specific Room provider with two-layer encryption (see [`data-security.md`](data-security.md)):
+Android-specific Room provider. The database is encrypted with SQLCipher; downloaded and preinstalled books are encrypted
+bundles (see [`data-security.md`](data-security.md)).
 
-| Concern                  | Component                                                   |
-|--------------------------|-------------------------------------------------------------|
-| Database open + SQLCipher| `PwsDatabaseProvider`                                       |
-| Passphrase (per device)  | `KeyManager` → `EncryptedSharedPreferences` (Keystore)      |
-| Asset decryption key     | `DbKeyConfig` → XOR-obfuscated `BuildConfig`                |
-| First-launch init        | `initDatabase()` — decrypts asset, `sqlcipher_export` → DB  |
-| Legacy migration         | `migrateDataFromPrevDatabase()` (3.2.2 → 3.3.0 user data)   |
-| Legacy read              | `openReadOnlyDatabase()` (plain SQLite + future SQLCipher)  |
-| Schema/DAO               | (lives in `pws-core:data:db-room`)                          |
+| Concern                   | Component                                                                        |
+|---------------------------|----------------------------------------------------------------------------------|
+| Database open + SQLCipher | `PwsDatabaseProvider` (file `pws.db`)                                            |
+| Passphrase (per device)   | `KeyManager` → Keystore AES-GCM key, ciphertext in `SharedPreferences`           |
+| Bundle decryption key     | `DbKeyConfig` → XOR-obfuscated `BuildConfig`                                     |
+| File that does not open   | `SelfHealingOpenHelperFactory` + `discardHalfCreatedDatabase`                    |
+| Legacy migration          | `migrateDataFromPrevDatabase()` (user data of older database files)              |
+| Legacy read               | `openReadOnlyDatabase()` (plain SQLite, then SQLCipher)                          |
+| Schema/DAO                | (lives in `pws-core:data:db-room`)                                               |
 
 ---
 
@@ -82,18 +84,19 @@ If `../pws-core` is absent, the build falls back to GitHub Packages Maven resolu
 
 ## External actions pattern
 
-`pws-core` features can't see `Context` / `Intent` / `Uri`. They depend on `*ExternalActions` interfaces; this repo provides the implementations.
+`pws-core` features can't see `Context` / `Intent` / `Uri`. They declare `*ExternalActions` data classes of callbacks; this repo
+provides the callbacks.
 
 **Where to look:**
-- Interfaces: `pws-core/features/src/commonMain/kotlin/.../*ExternalActions.kt`
-- Implementations: `app-compose/.../MainActivity.kt`
-- Wiring: passed into `AppRoot(...)` and forwarded to feature ScreenModels via Koin / CompositionLocal.
+- Declarations: `pws-core/features/src/commonMain/kotlin/.../*ExternalActions.kt`
+- Implementations: `app-compose/.../platform/`
+- Wiring: `MainActivity.kt` passes them into `AppRoot(...)`, which provides them as CompositionLocals.
 
 **Adding a new external action:**
-1. Add the method to the relevant `*ExternalActions` interface in `pws-core`.
-2. Consume it in the feature's `ScreenModel`.
-3. Implement it here in `MainActivity.kt`.
-4. Pass through `AppRoot(...)`.
+1. Add the callback to the relevant `*ExternalActions` class in `pws-core`.
+2. Use it in the feature.
+3. Implement it here in `platform/`.
+4. Pass it to `AppRoot(...)` in `MainActivity.kt`.
 
 ---
 
@@ -138,9 +141,9 @@ See `AGENTS.md` § 3 for the table. Flavor source sets in `app-compose/src/<flav
 ## Related docs
 
 - [`MODULES.md`](MODULES.md) — module inventory and dependency graph
-- [`data-security.md`](data-security.md) — encryption layers (assets + SQLCipher)
+- [`data-security.md`](data-security.md) — encryption layers (bundles + SQLCipher)
 - [`release-workflow.md`](release-workflow.md) — signing, CI, GitHub Release flow
 - [`../AGENTS.md`](../AGENTS.md) — full operational runbook
 - [`../../pws-core/AGENTS.md`](../../pws-core/AGENTS.md) — core library guide
 
-Last reviewed: 2026-12-23 (domain refactoring, stage 16.1)
+Last reviewed: 2026-12-23 (user data safety, stage 18.3)

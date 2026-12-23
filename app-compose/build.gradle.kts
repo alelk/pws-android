@@ -282,6 +282,16 @@ androidComponents {
   }
 }
 
+// AgentsFactsTest reads these files: without declaring them, a change of a document alone leaves the unit tests up to date.
+tasks.withType<Test>().configureEach {
+  inputs.files(
+    rootProject.file("AGENTS.md"),
+    rootProject.file("CLAUDE.md"),
+    rootProject.file("docs/MODULES.md"),
+    file("build.gradle.kts"),
+  ).withPropertyName("agentsFacts").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
   // pws-core modules
   implementation(libs.pws.features)
