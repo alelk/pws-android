@@ -22,6 +22,6 @@ internal val databaseModule = module {
   // Backup use cases over the repositories of repoRoomModule; settings: the raw `app-theme` of the DataStore above.
   single<BackupSettingsPort> { DataStoreBackupSettings(get<DataStore<Preferences>>()) }
   single { ExportBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get<Clock>()) }
-  single { RestoreBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+  single { RestoreBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
   single { BackupManager(get(), get()) }
 }

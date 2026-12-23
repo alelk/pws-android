@@ -34,6 +34,7 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
     restore = RestoreBackupUseCase(
       SongNumberRepositoryImpl(db.songNumberDao()),
       songs,
+      songs,
       favorites,
       tags,
       tags,

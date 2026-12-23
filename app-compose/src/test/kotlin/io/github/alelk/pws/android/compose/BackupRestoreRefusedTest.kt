@@ -45,7 +45,8 @@ class BackupRestoreRefusedTest :
       )
       val restore = RestoreBackupUseCase(
         songNumbers = unused(),
-        songs = unused(),
+        songsRead = unused(),
+        songsWrite = unused(),
         favorites = unused(),
         tagsRead = unused(),
         tagsWrite = unused(),

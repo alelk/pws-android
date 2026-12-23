@@ -6,6 +6,7 @@ import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.portable.BackupService
+import io.github.alelk.pws.portable.backup.split
 import io.github.alelk.pws.portable.model.Backup
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
