@@ -66,7 +66,91 @@ enum class RestorePolicy { Overwrite, KeepExisting }  // RestoreBackupUseCase(ba
 | `BackupFieldsKnownToReleaseTest` | все поля, которые пишет полностью заполненный `Backup`, есть в закрытом списке полей `v3.4.0` (выписать из моделей этого тега) | зелёный сторож; красным доказать лишним полем |
 
 **Готово, когда:** у L2–L4 по строке красного доказательства в заметках; в `src/*Main` изменений нет.
-**Заметки исполнителя:** —
+
+**Заметки исполнителя**
+
+**Статус: done (2026-12-23)**, opus. Не коммичено. Репо — pws-core, `portable-data/src`; `src/*Main` не тронут. Логи: `.gate/core-19.1*.log`.
+
+| Файл | Тестов: зелёных / ждут |
+|------|------------------------|
+| `jvmTest/…/backup/RestoreKeepsPhoneDataTest.kt` (L2) | 5 / 15 `PENDING(19.3)` |
+| `commonTest/…/backup/BackupSplitPropertyTest.kt` (L3) | 5 / 3 `PENDING(19.3)` |
+| `jvmTest/…/backup/TolerantBackupReaderTest.kt` (L4) | 7 / 19 `PENDING(19.2)` |
+| `jvmTest/…/backup/BackupFieldsKnownToReleaseTest.kt` | 2 / 0 |
+| `jvmTest/…/backup/ExportYaml381.kt` | замороженный `EXPORT_YAML_3_8_1` |
+| `jvmTest/…/backup/BackupUseCasesTestSupport.kt` | `backupUseCases`, `MapBackupSettings` — вынесены из `BackupUseCasesTest` без изменений |
+
+**Швы — менять только тело, затем `xtest` → `test`:** 19.2 — `read()` в L4; 19.3 — `halvesOf()` в L3, `Phone.pass()` и
+`Phone.restoreKeeping()` в L2. Новый параметр конструктора в 19.3 — одно место, `BackupUseCasesTestSupport.kt`.
+
+**Решения**
+
+- **O-19.1-1.** `EXPORT_YAML_3_8_1` лежит в `jvmTest`, а не в `BackupGolden`: тот — `src/commonMain` модуля fixtures. С `EXPORT_YAML` сверен; файл
+  `BackupGolden.kt` в теге `v3.4.0` такой же.
+- **O-19.1-2.** В L2 кроме сценария «два прохода» — `KeepExisting` по строкам таблицы 19.3. Одно деление файла уже спасает избранное, историю,
+  выключенный сборник и тему: без этих тестов забытое правило осталось бы незамеченным.
+- **O-19.1-3.** Поля для 3.8.1 сравниваются **точно**: пропавшее поле 3.8.1 тоже может не простить. Пол — образец заполняет все поля моделей
+  (по дескриптору): поле с `@EncodeDefault(NEVER)` не спрячется.
+- **O-19.1-4.** В L2 не проверяется принятое: удалённый тег возвращается.
+
+**Красные доказательства** (`xtest` → `test`, код без изменений; `core-19.1-red.log`; упали все 37)
+
+| Замок | Отказ |
+|-------|-------|
+| L2 текст общей песни | `expected:<Edited on this phone> but was:<Edited one>` |
+| L2 избранное | лишнее `"Book-1/3"` |
+| L2 история | вернулись `Book-1/1`, `Book-1/3` |
+| L2 цвет тега | `expected:<#0000ff> but was:<#123456>` |
+| L2 выключенный сборник; тема | `expected:<0> but was:<5>`; `expected:<light> but was:<dark>` |
+| правило: песня | `["Edited on this phone", …] but was:<["from the copy", …]>` |
+| правило: свой тег есть / новый | цвет `#010203` вместо `#0000ff` / `priority: expected:<1000> but was:<0>` |
+| правило: встроенный есть / нет (обе политики) | цвет переписан / `id: expected:<hymn> but was:<custom-00001>` |
+| правило: сборник; тема | `expected:<[0, 5, 7]> but was:<[7, 0, 7]>`; `["dark", "dark"] but was:<["dark", "light"]>` |
+| L3 только установленные | `installed: []`, `expected:<[]> but was:<[Book-4, Book-1, …]>` |
+| L3 тег в обеих половинах | `Missing elements from index 3` |
+| L3 копия без записей | вместо `Halves(null, null)` — часть с пустыми списками |
+| L4 песни, избранное | `song number should be greater than 0: 0`; `Unknown tonality: h major`; `Property 'lyric' is required` |
+| L4 теги | `number must be positive, was 0`; `tag name should not be blank`; `invalid color: 'red'` |
+| L4 настройки сборников, история, настройки | `Value 'high' is not a valid integer`; `Invalid date 'FEBRUARY 30'`; `Expected a string, but got a list` |
+| L4 незнакомое | `Unknown property 'rating'`, `'device'`, `'playlists'` |
+| L4 раздел не того вида; метаданные | `Expected a list, but got a scalar value`; `Text 'yesterday' could not be parsed` |
+| L4 > 4 млн знаков | `exceeds the limit: 3145728 code points` |
+| L4 `{}` | `Expected exception … but no exception was thrown` |
+
+**Выполнимость.** Временная реализация 19.2 и 19.3 (в репозиторий не вошла, `core-19.1-proto.log`): всё зелёное без правки ожиданий.
+
+**Сторожа — на порче этой реализации** (`core-19.1-m1…m5.log`)
+
+| Порча | Кто упал |
+|-------|----------|
+| история остатка потеряна; настройки в обеих половинах | L3 «вместе — целое», «нет общих записей», «без сборника — сейчас» |
+| тег целиком в обеих половинах | L3 «вместе — целое», «нет общих записей», «повторное деление» |
+| половина без записей не `null` | L3 «повторное деление», «копия без записей» |
+| у тега потеряны `id` и приоритет | L3 «тег в обеих половинах» |
+| генератор без установленных сборников | L3, пол: `0 should be > 125` |
+| остаток выброшен | L2, пара «второй сборник пришёл» |
+| ручной импорт с `KeepExisting` | L2, пара `Overwrite`: 4 отказа |
+| избранное не добавляется; пропущенное не посчитано; повтор прибавляет приоритет | L2 «добавлены»; `songs: expected:<3> but was:<0>`; «дважды подряд» |
+| пропуск без счёта; плохой номер стоит всего тега | L4: `expected:<{"songs" = 1}> but was:<{}>`; `"tags" = 2 … was "tags" = 1` |
+| `null` — «раздел не того вида»; не бэкап → пустой бэкап | L4, обе пары |
+| лишнее поле `rating` в `BookPreference`; оно же с `NEVER` | поля для 3.8.1; пол того же теста |
+
+**Gate** `.gate/core-gate.sh 19.1`: `exit=0`. `:portable-data:jvmTest`: 205 тестов, 37 ждут. **Не запускалось:** Kotlin/Native (iOS).
+
+**Противоречия и дыры плана для 19.2–19.4** (нужно решение; замков нет, кроме отмеченного)
+
+1. **19.4, приоритет своего тега не экспортируется** (`ExportBackupUseCase`: `Tag(name, color, songs)`). После шага 21 он равен 1000, и первая же
+   копия его потеряет; «те же таблицы» не выйдет. Без `id` приоритет в `Tag` не задать: нужен `Tag(TagId.Custom(n), …, predefined = false)`.
+2. **19.3, `id` своего тега в копии — не ключ:** искать по имени, создавать под свободным номером (замок есть).
+3. **19.3, `withSongs` из `BackupSplit.kt`** теряет приоритет у тега без `id`. Из кода такой тег не создать, из файла — можно.
+4. **19.3/19.4, F4 закрыт только для ручного импорта.** Облачное восстановление идёт с `KeepExisting`, где «0 в копии → пропустить»: выключенный
+   сборник после переноса снова включён.
+5. **19.3, «известное и принятое» шире:** связь тега с песней, общей для двух сборников, снятая на телефоне, тоже вернётся со вторым сборником.
+6. **19.2, `metadata: 5`:** по одной строке таблицы не считается, по другой — «раздел, счёт 1».
+7. **19.3, `themeRestored`,** когда тема пропущена по правилу, не определён; замок его не сравнивает.
+8. **Не названы файлы:** 19.4 — `getAllEnabled` переопределён ещё в `features/…/SettingsScreenModelTest.kt`; 19.3 — конструктор
+   `RestoreBackupUseCase` вызывает ещё `BackupRestoreRefusedTest.kt` в pws-android.
+9. **У `mergedWith` нет замка,** хотя на нём держится P4. Предложение для 19.3: свойство «часть `mergedWith` остаток = целое» в L3.
 
 ---
 
