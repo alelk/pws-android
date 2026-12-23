@@ -14,10 +14,6 @@
     <ID>MaxLineLength:DiscardHalfCreatedDatabaseTest.kt$DiscardHalfCreatedDatabaseTest$discardHalfCreatedDatabase(file, passphrase) { _, _ -&gt; DatabaseFileState(userVersion = 15, objectCount = 42) } shouldBe false</ID>
     <ID>MaxLineLength:KeyManager.kt$KeyManager$KeyGenParameterSpec.Builder(KEYSTORE_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)</ID>
     <ID>MaxLineLength:MigrateLegacyDatabaseFileTest.kt$MigrateLegacyDatabaseFileTest$openReadOnlyDatabase(legacyFile(), ByteArray(0))!!.use { PwsDb2xDataProvider(it).getFavorites().getOrThrow().distinct().size }</ID>
-    <ID>MaxLineLength:PwsDataProvider.kt$PwsDataProvider$.</ID>
-    <ID>MaxLineLength:PwsDataProvider.kt$PwsDataProvider$override</ID>
-    <ID>MaxLineLength:PwsDataProvider.kt$PwsDataProvider.Companion$addURI(BuildConfig.DB_AUTHORITY, "songs/${SearchManager.SUGGEST_URI_PATH_QUERY}/#", URI_MATCH_SUGGESTIONS_BY_NUMBER)</ID>
-    <ID>MaxLineLength:PwsDataProvider.kt$PwsDataProvider.Companion$addURI(BuildConfig.DB_AUTHORITY, "songs/${SearchManager.SUGGEST_URI_PATH_QUERY}/*", URI_MATCH_SUGGESTIONS_BY_NAME)</ID>
     <ID>MaxLineLength:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$check(values.all { it.predefined == tag.predefined }) { "expected all tag ${tag.id} to be predefined=${tag.predefined}" }</ID>
     <ID>MaxLineLength:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$columns = arrayOf("p.text as text", "p.bibleref as bibleref", "p.tonalities as tonalities", "pn.number as number", "b.edition as edition")</ID>
     <ID>MaxLineLength:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$columns = arrayOf("t.id as id", "t.name as name", "t.color as color", "t.predefined as predefined", "b.edition as book_id", "pn.number as song_number")</ID>
@@ -54,12 +50,7 @@
     <ID>MaxLineLength:migrateDataFromPrevDatabase.kt$val songIdBySongNumber = getSongNumberEntities(allSongNumbers).associate { SongNumber(it.bookId, it.number) to it.songId }</ID>
     <ID>MaxLineLength:migrateDataFromPrevDatabase.kt$val songNumbersByTagId = allTags.associate { t -&gt; t.id to t.songNumbers.flatMap { (bookId, numbers) -&gt; numbers.map { SongNumber(bookId, it) } } }</ID>
     <ID>MaxLineLength:openReadOnlyDatabase.kt$val db = SQLCipherDatabase.openDatabase(dbFile.absolutePath, passphrase, null, SQLCipherDatabase.OPEN_READONLY, null)</ID>
-    <ID>MaxLineLength:withSqliteDb.kt$SQLiteDatabase.openDatabase(targetFile.path, null, if (readOnly) SQLiteDatabase.OPEN_READONLY else SQLiteDatabase.OPEN_READWRITE)</ID>
-    <ID>MaxLineLength:withSqliteDb.kt$internal inline</ID>
-    <ID>NestedBlockDepth:unzip.kt$fun File.unzip(destDirectory: File)</ID>
-    <ID>NestedBlockDepth:withSqliteDb.kt$internal inline fun &lt;T&gt; withSqliteDb(dbZipFile: File, patches: List&lt;TestDbPatch&gt; = emptyList(), readOnly: Boolean = true, body: (db: MigrationDbSource) -&gt; T): T</ID>
     <ID>NewLineAtEndOfFile:HistoryItem.kt$io.github.alelk.pws.database.support.HistoryItem.kt</ID>
-    <ID>NewLineAtEndOfFile:PwsDataProvider.kt$io.github.alelk.pws.database.provider.PwsDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:PwsDb1xDataProvider.kt$io.github.alelk.pws.database.support.PwsDb1xDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:PwsDb1xDataProviderTest.kt$io.github.alelk.pws.database.support.PwsDb1xDataProviderTest.kt</ID>
     <ID>NewLineAtEndOfFile:PwsDb2xDataProvider.kt$io.github.alelk.pws.database.support.PwsDb2xDataProvider.kt</ID>
@@ -69,7 +60,6 @@
     <ID>NewLineAtEndOfFile:TestDbPatch.kt$io.github.alelk.pws.database.TestDbPatch.kt</ID>
     <ID>NewLineAtEndOfFile:fetchData.kt$io.github.alelk.pws.database.support.fetchData.kt</ID>
     <ID>NewLineAtEndOfFile:setupTimberForTest.kt$io.github.alelk.pws.database.setupTimberForTest.kt</ID>
-    <ID>NewLineAtEndOfFile:unzip.kt$io.github.alelk.pws.database.helper.unzip.kt</ID>
     <ID>ReturnCount:openReadOnlyDatabase.kt$internal fun openReadOnlyDatabase(dbFile: File, passphrase: ByteArray): MigrationDbSource?</ID>
     <ID>TooGenericExceptionCaught:openReadOnlyDatabase.kt$e: Throwable</ID>
     <ID>UnusedPrivateProperty:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$val bookByInternalId = books.associateBy { it.internalId }</ID>

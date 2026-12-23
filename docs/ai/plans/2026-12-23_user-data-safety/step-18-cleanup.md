@@ -53,7 +53,20 @@ related: [ README.md, findings.md ]
 
 **Готово, когда:** `grep -rniE "db_?authority|PwsDataProvider|SongTextSuggestions|getSuggestionsBy" --include=*.kt --include=*.kts` пуст в
 обоих репозиториях; `./gradlew :app-compose:verifyRustoreReleaseInvariants` зелёная; gate зелёный.
-**Заметки исполнителя:** —
+**Заметки исполнителя:** сделано 2026-12-23 (В6, В7 = «да»).
+
+- Пункты 1–9 выполнены. Пользователей у удалённого не нашлось (манифесты, ProGuard, скрипты, CI, pws-core).
+- **Не тронут `CLAUDE.md:85`** (`kotlin-js-store/`): правку CLAUDE.md исполнитель по заданию агента не делает — убрать при
+  коммите или в 18.3.
+- Сверх списка: удалены строки `PwsDataProvider.kt` в `AGENTS.md` и `docs/MODULES.md`; `resValues = true` в `db-android`
+  (без `resValue` не нужен).
+- `unzip.kt` переехал в `src/test` как `Unzip.kt`, тело цикла вынесено в `extract` — чтобы baseline только уменьшился.
+- Baseline: удалены только строки (73). pws-core: ветка `feature/user-data-safety` от `next`.
+- Проверки: grep пуст; `verifyRustoreReleaseInvariants` зелёная; gate `exit=1` только на Robolectric-классах из
+  `.gate/env-failures.txt` (`SongTextSuggestionsTest` из списка убран); в pws-core зелёные `compileAndroidMain`, `jvmTest`
+  (`features`, `repo-room`, `domain`, `db-room`), detekt и ktlint.
+- **Здесь не запускалось:** Robolectric-тесты `:data:db-android` (в том числе на перенесённом `unzip` и `SearchSchemaAndroidTest`) — их
+  прогонит CI.
 
 ---
 

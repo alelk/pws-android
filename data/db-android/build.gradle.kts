@@ -39,14 +39,11 @@ android {
   namespace = "io.github.alelk.pws.database"
 
   defaultConfig {
-    buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database\"")
-    resValue("string", "db_authority", "com.alelk.pws.database")
     buildConfigField("boolean", "DB_ENCRYPTED", "true")
   }
 
   buildFeatures {
     buildConfig = true
-    resValues = true
   }
 
   lint {
@@ -60,18 +57,12 @@ android {
     }
     create("uk") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "com.alelk.pws.database.uk")
-      buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database.uk\"")
     }
     create("full") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "com.alelk.pws.database.full")
-      buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database.full\"")
     }
     create("rustore") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "io.github.alelk.pws.database")
-      buildConfigField("String", "DB_AUTHORITY", "\"io.github.alelk.pws.database\"")
     }
   }
 

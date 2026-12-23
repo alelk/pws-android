@@ -1,6 +1,5 @@
 package io.github.alelk.pws.database
 
-import android.app.SearchManager
 import android.content.Context
 import androidx.room.Room
 import androidx.room.execSQL
@@ -11,7 +10,6 @@ import br.com.colman.kotest.FeatureSpec
 import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
 import io.github.alelk.pws.database.book.bookEntity
 import io.github.alelk.pws.database.bookstatistic.BookStatisticEntity
-import io.github.alelk.pws.database.provider.suggestionsByText
 import io.github.alelk.pws.database.search.SongSearchSchema
 import io.github.alelk.pws.database.search.buildFtsPrefixQuery
 import io.github.alelk.pws.database.song.SongEntity
@@ -123,14 +121,9 @@ class SearchSchemaAndroidTest :
           ),
         )
 
-        // folded search through the repository-side DAO and through the SearchManager suggestions
+        // folded search through the repository-side DAO
         db.songDao().findBySongText(buildFtsPrefixQuery("ганок едини"), 10).map { it.songId } shouldBe listOf(SongId(1))
         db.songDao().findBySongText(buildFtsPrefixQuery("пять"), 10).map { it.songId } shouldBe listOf(SongId(2))
-        db.songDao().suggestionsByText("ганок", limit = 10).use { cursor ->
-          cursor.count shouldBe 1
-          cursor.moveToFirst()
-          cursor.getString(cursor.getColumnIndexOrThrow(SearchManager.SUGGEST_COLUMN_TEXT_1)) shouldBe "Ґанок"
-        }
 
         // every write path keeps the index consistent
         db.songDao().update(song(2, "П'ять хлібів", "дві рибини"))

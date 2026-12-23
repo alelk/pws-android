@@ -68,12 +68,6 @@
         <error line="26" column="79" source="standard:trailing-comma-on-declaration-site" />
         <error line="38" column="93" source="standard:function-signature" />
     </file>
-    <file name="src/main/kotlin/io/github/alelk/pws/database/helper/unzip.kt">
-        <error line="1" column="1" source="standard:filename" />
-        <error line="19" column="34" source="standard:multiline-if-else" />
-        <error line="20" column="16" source="standard:multiline-if-else" />
-        <error line="24" column="1" source="standard:final-newline" />
-    </file>
     <file name="src/main/kotlin/io/github/alelk/pws/database/initDatabase.kt">
         <error line="1" column="1" source="standard:filename" />
     </file>
@@ -89,17 +83,8 @@
         <error line="177" column="110" source="standard:function-signature" />
         <error line="221" column="71" source="standard:function-signature" />
     </file>
-    <file name="src/main/kotlin/io/github/alelk/pws/database/migrations.kt">
-        <error line="1" column="1" source="standard:filename" />
-        <error line="24" column="87" source="standard:trailing-comma-on-call-site" />
-    </file>
     <file name="src/main/kotlin/io/github/alelk/pws/database/openReadOnlyDatabase.kt">
         <error line="1" column="1" source="standard:filename" />
-    </file>
-    <file name="src/main/kotlin/io/github/alelk/pws/database/provider/PwsDataProvider.kt">
-        <error line="31" column="1" source="standard:no-empty-first-line-in-method-block" />
-        <error line="64" column="1" source="standard:no-consecutive-blank-lines" />
-        <error line="75" column="1" source="standard:final-newline" />
     </file>
     <file name="src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt">
         <error line="34" column="1" source="standard:indent" />
@@ -309,9 +294,6 @@
         <error line="42" column="71" source="standard:trailing-comma-on-call-site" />
         <error line="47" column="137" source="standard:final-newline" />
     </file>
-    <file name="src/test/kotlin/io/github/alelk/pws/database/CurrentDatabaseTest.kt">
-        <error line="19" column="29" source="standard:class-signature" />
-    </file>
     <file name="src/test/kotlin/io/github/alelk/pws/database/DiscardHalfCreatedDatabaseTest.kt">
         <error line="10" column="40" source="standard:class-signature" />
     </file>
@@ -368,8 +350,6 @@
     </file>
     <file name="src/test/kotlin/io/github/alelk/pws/database/pwsDbForTest.kt">
         <error line="1" column="1" source="standard:filename" />
-        <error line="10" column="24" source="standard:multiline-if-else" />
-        <error line="11" column="8" source="standard:multiline-if-else" />
     </file>
     <file name="src/test/kotlin/io/github/alelk/pws/database/security/KeyManagerTest.kt">
         <error line="12" column="24" source="standard:class-signature" />

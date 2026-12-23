@@ -168,7 +168,7 @@ E2E для `ru` — **quality gate**: падение тестов блокиру
 > keytool -printcert -jarfile app-compose/build/outputs/bundle/rustoreRelease/app-compose-rustore-release.aab | grep SHA256
 > ```
 > Несовпадение = обновление не встанет ни у кого. `applicationId` (`io.github.alelk.pws.app`),
-> `versionCode` (> 38), `minSdk` (≤ 23) и `db_authority` менять нельзя по той же причине — их
+> `versionCode` (> 38) и `minSdk` (≤ 23) менять нельзя по той же причине — их
 > проверяет задача `verifyRustoreReleaseInvariants` (подключена к `preRustoreReleaseBuild`).
 
 ### Монетизация (rustore flavor)

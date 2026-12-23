@@ -73,7 +73,6 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   DbKeyConfig.kt                   XOR-obfuscated BuildConfig key reconstruction
   databaseCallbacks.kt             Room callbacks
   security/KeyManager.kt           passphrase lifecycle (EncryptedSharedPreferences)
-  provider/PwsDataProvider.kt      content provider for legacy interop
   support/                         legacy DB schema helpers (1x/2x providers)
 ```
 
@@ -116,7 +115,7 @@ e2e/
 | Compile `:data:db-android`        | `./gradlew :data:db-android:compileRuDebugKotlin` |
 | Build `:data:content-delivery`    | `./gradlew :data:content-delivery:assembleDebug`  |
 | Test `:data:db-android`           | `./gradlew :data:db-android:testRuDebugUnitTest`  |
-| Full app build (all flavors)      | `./build-compose.sh`                              |
+| Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
 | E2E smoke (Maestro, RU flavor)    | `./e2e/scripts/run-local.sh --flavor ru`          |
 
 Last reviewed: 2026-12-23 (domain refactoring, stage 16.1)

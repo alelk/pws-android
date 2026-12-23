@@ -124,7 +124,6 @@ android {
     applicationId = "com.alelk.pws.pwapp"
     versionCode = rootProject.extra["versionCode"] as Int
     versionName = "${rootProject.extra["versionName"]}-${rootProject.extra["versionNameSuffix"]}"
-    resValue("string", "db_authority", "com.alelk.pws.database")
     buildConfigField("String", "APPMETRICA_API_KEY", "\"$appMetricaApiKey\"")
     // Store purchases (paywall + payment SDK). Only the rustore flavor can turn this on.
     buildConfigField("boolean", "PURCHASES_ENABLED", "false")
@@ -140,19 +139,16 @@ android {
       dimension = "contentLevel"
       applicationIdSuffix = ".full"
       versionNameSuffix = "-full"
-      resValue("string", "db_authority", "com.alelk.pws.database.full")
     }
     create("uk") {
       dimension = "contentLevel"
       applicationIdSuffix = ".uk"
       versionNameSuffix = "-uk"
-      resValue("string", "db_authority", "com.alelk.pws.database.uk")
     }
     create("rustore") {
       dimension = "contentLevel"
       applicationId = RustoreInvariants.APPLICATION_ID
       versionNameSuffix = "-rustore"
-      resValue("string", "db_authority", RustoreInvariants.DB_AUTHORITY)
       buildConfigField("boolean", "PURCHASES_ENABLED", "$rustorePurchasesEnabled")
       // Платёжный SDK RuStore живёт только в этом флейворе — и его keep-правила тоже.
       // Флейворы ru/uk/full не должны платить размером за чужие правила.
@@ -241,9 +237,6 @@ androidComponents {
         applicationId.set(variant.applicationId)
         versionCode.set(variant.outputs.single().versionCode.map { it })
         minSdk.set(variant.minSdk.apiLevel)
-        dbAuthority.set(
-          variant.resValues.getting(variant.makeResValueKey("string", "db_authority")).map { it.value },
-        )
       }
       tasks.matching { it.name == "preRustoreReleaseBuild" }.configureEach { dependsOn(guard) }
     }

@@ -27,7 +27,7 @@
 | Compile a flavor of the db module | `./gradlew :data:db-android:compileRuDebugKotlin` |
 | Build content-delivery module     | `./gradlew :data:content-delivery:assembleDebug`  |
 | Unit tests (db module)            | `./gradlew :data:db-android:testRuDebugUnitTest`  |
-| Full app build (all flavors)      | `./build-compose.sh`                              |
+| Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
 | E2E smoke (Maestro)               | `./e2e/scripts/run-local.sh --flavor ru`          |
 
 **Rule of thumb:** module-scoped tasks first. Only run app-wide `assemble` to verify integration
@@ -125,7 +125,6 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig key reconstruction
   ├ databaseCallbacks.kt         Room callbacks
   ├ security/KeyManager.kt       passphrase lifecycle (EncryptedSharedPreferences)
-  ├ provider/PwsDataProvider.kt  content provider for legacy interop
   └ support/                     legacy DB schema helpers (2x/1x providers)
 
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
@@ -333,7 +332,7 @@ These paths are noise — never grep, list, or read them unless the user explici
 
 - `build/`, `*/build/`, `.gradle/`, `.kotlin/`, `output/`
 - `*.iml`, `.idea/`
-- `gradle-wrapper.jar`, `kotlin-js-store/`
+- `gradle-wrapper.jar`
 - `app-compose/src/main/res/raw/` binary assets unless explicitly relevant
 - `data/db-android/src/test/resources/test-db/` test DB fixtures unless touching migrations
 

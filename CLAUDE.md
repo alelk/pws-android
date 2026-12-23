@@ -82,7 +82,7 @@ When the user references "current plan" without a name, default to the domain re
 ### Don't waste tokens on
 
 `build/` · `*/build/` · `.gradle/` · `.kotlin/` · `output/` · `*.iml` · `.idea/` ·
-`gradle-wrapper.jar` · `kotlin-js-store/` · `app-compose/src/main/res/raw/` ·
+`gradle-wrapper.jar` · `app-compose/src/main/res/raw/` ·
 `data/db-android/src/test/resources/test-db/`.
 
 ### Cross-repo
