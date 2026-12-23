@@ -23,6 +23,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -72,8 +73,10 @@ class CancellationInsideInstallTest :
         }
       }
 
+      // Real time, not runTest: the mock engine runs on Dispatchers.IO, so under runTest's virtual clock the
+      // 10 s timeout below fires at once while the download is still starting (TimeoutCancellationException).
       scenario("a cancelled download reports nothing, emits no Error and imports nothing") {
-        runTest {
+        coroutineScope {
           val db = inMemoryPwsDb()
           val telemetry = RecordingTelemetry()
           val downloading = CompletableDeferred<Unit>()
