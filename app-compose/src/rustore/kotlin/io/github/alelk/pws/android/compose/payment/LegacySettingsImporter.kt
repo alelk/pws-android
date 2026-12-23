@@ -10,6 +10,7 @@ import io.github.alelk.pws.android.compose.songTextExpandedKey
 import io.github.alelk.pws.domain.preferences.model.ThemeMode
 import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -32,9 +33,14 @@ class LegacySettingsImporter(
   suspend fun importOnce() {
     if (appSettings.data.first()[IMPORTED] == true) return
     // A legacy file that cannot be read is simply not imported (retried on the next start).
-    val legacy = runCatching { legacyPreferences.first() }
-      .onFailure { e -> telemetry.recordError(e, "legacy_settings_read_failed") }
-      .getOrNull() ?: return
+    val legacy = try {
+      legacyPreferences.first()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+      telemetry.recordError(e, "legacy_settings_read_failed")
+      return
+    }
     val theme = legacy[LEGACY_APP_THEME]?.takeIf { id -> ThemeMode.entries.any { it.identifier == id } }
     val expanded = legacy[LEGACY_SONG_TEXT_EXPANDED]
     appSettings.edit { prefs ->

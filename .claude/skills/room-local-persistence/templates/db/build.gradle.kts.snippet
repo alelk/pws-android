@@ -1,0 +1,48 @@
+// data/db — the KMP module that owns the Room schema (entities, DAOs, AppDatabase, DatabaseFactory).
+// Convention plugin `app.kmp.room` (precompiled, see kotlin-project-layout) = this file's contents.
+//
+// Room generates code only through KSP, and in KMP KSP is attached per target (kspAndroid, kspJvm):
+// there is no shared `ksp` configuration. The Room Gradle plugin exports the schema JSON into
+// `schemas/<FQN of AppDatabase>/<N>.json`; the directory is COMMITTED — SchemaFreezeTest and
+// OpenFrozenSchemaTest read it, and a missing export is a red build, not a skipped test.
+
+plugins {
+    id("app.kmp")                       // targets: android + jvm (tests run on the JVM)
+    id("com.google.devtools.ksp")
+    id("androidx.room3")                // Room 3; Room 2.7 KMP: id("androidx.room") + room { }
+}
+
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.room.runtime)        // androidx.room3:room3-runtime
+            implementation(libs.sqlite.bundled)      // androidx.sqlite:sqlite-bundled — same SQLite on every target
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        // jvmCommonMain (shared by androidMain and jvmMain): java.io.File actuals of DatabaseFiles.kt
+        jvmTest.dependencies {
+            implementation(libs.room.testing)        // MigrationTestHelper(schemaDir, file, driver, klass)
+            implementation(libs.kotest.runner.junit5)
+        }
+    }
+}
+
+dependencies {
+    add("kspAndroid", libs.room.compiler)
+    add("kspJvm", libs.room.compiler)
+}
+
+// libs.versions.toml (Room 3):
+//   room            = "3.x"
+//   room-runtime    = { module = "androidx.room3:room3-runtime",  version.ref = "room" }
+//   room-compiler   = { module = "androidx.room3:room3-compiler", version.ref = "room" }
+//   room-testing    = { module = "androidx.room3:room3-testing",  version.ref = "room" }
+//   sqlite-bundled  = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+//   [plugins] room  = { id = "androidx.room3", version.ref = "room" }
+//
+// JVM tests run with the module directory as working dir (Gradle default), so `schemas/` resolves
+// relatively. Tests need no Android: BundledSQLiteDriver + MigrationTestHelper are pure JVM.

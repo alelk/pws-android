@@ -73,7 +73,7 @@ class BackupManagerTest :
     suspend fun seedBaseContent(db: PwsDatabase) {
       db.bookDao().insert(Arb.bookEntity(id = Arb.constant(bookId)).next(rs))
       db.bookStatisticDao().insert(BookStatisticEntity(id = bookId, priority = 0))
-      db.songDao().insert(
+      db.songDao().insertOrReplace(
         listOf(
           Arb.songEntity(id = Arb.constant(SongId(1L))).next(rs),
           Arb.songEntity(id = Arb.constant(SongId(2L))).next(rs),
@@ -188,7 +188,10 @@ class BackupManagerTest :
           seedBaseContent(dest)
           val ds = dataStore(backgroundScope)
 
-          val backup = io.github.alelk.pws.portable.model.Backup(settings = mapOf("app-theme" to "not-a-theme"))
+          val backup = io.github.alelk.pws.portable.model.Backup(
+            metadata = io.github.alelk.pws.portable.model.Backup.Metadata(LocalDateTime(2026, 1, 1, 0, 0)),
+            settings = mapOf("app-theme" to "not-a-theme"),
+          )
           BackupManager(dest, ds).restoreBackup(backup)
 
           val stored = exportThemeOf(dest, ds)

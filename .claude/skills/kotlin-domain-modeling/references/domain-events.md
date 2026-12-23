@@ -52,5 +52,16 @@ in-process callers can react without re-reading the outbox.
 - An idempotent replay emits no events.
 - Serialisation of events for the outbox lives in `server:infra` (`EventPayloadPm`), decoding back
   is exhaustive over the payload hierarchy — that is where a forgotten event would do damage.
+- **An event carries the facts its consumers decide by.** A consumer runs later: the relay may
+  process the row after the aggregate has been reopened, resubmitted or reassigned. If the
+  notification kind or the recipients are decided from the **current** state, the first event's row
+  gets the answer meant for the third. Put the decision in the payload when it is taken
+  (`TaskAccepted(closedHow = Machine | Assignee | Adult)`, the previous assignee on a reassign).
+  Add the field additively with a new golden sample, and leave the old one untouched: it now tests
+  reading a row without the field, which keeps the old rule. Evidence: family-planner DR11.
+- **Every path that changes the aggregate emits the event its readers need**, including the
+  previous value when a reader must compare before and after. A live channel that cannot tell
+  "visible before" falls back to invalidating everyone. → [`outbox-and-background-jobs` /
+  live-sync-sse.md](../../outbox-and-background-jobs/references/live-sync-sse.md).
 - Relay, per-tenant sequence numbers, consumers, retention →
   [`outbox-and-background-jobs`](../../outbox-and-background-jobs/SKILL.md).

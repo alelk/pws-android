@@ -47,6 +47,7 @@ mkdir -p <target>/deploy/bin <target>/.github/release
 cp <skill>/templates/docker-app/image-context.sh       <target>/deploy/bin/image-context.sh
 cp <skill>/templates/docker-app/prepare.sh             <target>/prepare.sh
 cp <skill>/templates/docker-app/publish.sh             <target>/publish.sh
+cp <skill>/templates/docker-app/cleanup-packages.yml   <target>/.github/workflows/cleanup-packages.yml
 # Runtime Dockerfile from artifacts: gradle-docker-build templates/jvm/Dockerfile.ci → deploy/Dockerfile
 #   (uncomment BUILD_META; add the web stage if the image serves the web client)
 # Merge templates/shared/verify-release-jar.gradle.kts.snippet into the server app module
@@ -64,6 +65,7 @@ cp <skill>/templates/docker-app/docker-publish.yml <target>/.github/workflows/do
 cp <skill>/templates/docker-app/prepare.sh         <target>/prepare.sh
 cp <skill>/templates/docker-app/publish.sh         <target>/publish.sh
 cp <skill>/templates/docker-app/Dockerfile         <target>/Dockerfile
+cp <skill>/templates/docker-app/cleanup-packages.yml <target>/.github/workflows/cleanup-packages.yml
 ```
 
 ### asset-release
@@ -88,6 +90,9 @@ minimum you'll need:
 4. *(docker-app)* `Dockerfile` — build stages, module paths, JDK version, labels.
 5. *(docker-app)* `docker-publish.yml` / the release job's `Publish image` — image name, build-args,
    module paths in `Assemble release artifacts` and in `image-context.sh`.
+6. *(backend-library)* `cleanup-packages.yml` — `PKG_PREFIX` (Maven group prefix).
+7. *(docker-app)* `cleanup-packages.yml` — `DEFAULT_PACKAGES` (one GHCR package per image) and
+   `VARIANT_RE` (image-variant suffixes).
 
 ## 5. Make scripts executable
 
@@ -122,5 +127,6 @@ npx semantic-release --dry-run     # requires Node.js
   commit before the first release run.
 - **asset-release**: build assets in `verifyReleaseCmd`, never in `publishCmd` —
   see [`references/asset-release-gotchas.md`](references/asset-release-gotchas.md).
-- *(backend-library)* Cleanup workflow inputs, tokens, customisation →
-  [`references/package-cleanup.md`](references/package-cleanup.md).
+- *(backend-library, docker-app)* Cleanup workflow inputs, safety rules, report format, tokens,
+  customisation → [`references/package-cleanup.md`](references/package-cleanup.md). Run it with
+  `dry_run: true` first and read the log / job-summary report before the real run.

@@ -18,47 +18,51 @@ Design system (AppTheme tokens, wrappers) → [`compose-design-system`](../compo
 ## 2. Shared state base
 
 ```bash
-cp <skill>/templates/features/Async.kt            features/src/commonMain/kotlin/<pkg>/features/common/
+cp <skill>/templates/features/Async.kt            features/src/commonMain/kotlin/<pkg>/features/common/   # Request, Async, Flag
 cp <skill>/templates/features/FeatureViewModel.kt features/src/commonMain/kotlin/<pkg>/features/common/
 ```
+
+## 2a. The data path and its locks — before the first screen
+
+Read [`references/data-path.md`](references/data-path.md). In the same change as the first screen:
+create `features/model/`, add the compiler flags for unused results, and copy
+`UiDataPathRatchetTest.kt` ([`architecture-fitness-tests`](../architecture-fitness-tests/SKILL.md))
+with empty lists. On an existing code base the lists start at today's counts and only shrink.
 
 ## 3. A screen
 
 ```kotlin
-// goal/GoalsViewModel.kt — no Compose imports
+// model/Goal.kt + model/GoalMapping.kt — the only place GoalDto becomes a Goal
+data class Goal(val id: GoalId, val title: String, val status: GoalStatus?)
+internal fun GoalDto.toModel(): Goal? = /* typed id, parsed dates, unknown enum → null */
+
+// goal/GoalsStore.kt — session scope: owns the read AND the commands
+class GoalsStore(private val api: GoalsApi) : AutoCloseable {
+    val state: StateFlow<GoalsStoreState>
+    fun reload()
+    suspend fun create(title: String): Either<ApiError, Unit>      // updates the store itself
+}
+
+// goal/GoalsViewModel.kt — no Compose imports, no copy of the goals
 data class GoalsUiState(
-    val goals: ImmutableList<GoalRow> = persistentListOf(),
-    override val loading: Boolean = true,
-    override val busy: Boolean = false,
-    override val error: ApiError? = null,
-) : Async
+    val goals: ImmutableList<Goal> = persistentListOf(),
+    override val request: Request = Request(),
+) : Async<GoalsUiState> {
+    override fun withRequest(request: Request) = copy(request = request)
+}
 
-class GoalsViewModel(private val api: GoalsApi) : FeatureViewModel<GoalsUiState>() {
+class GoalsViewModel(private val store: GoalsStore) : FeatureViewModel<GoalsUiState>() {
     override val mutableState = MutableStateFlow(GoalsUiState())
-    val state: StateFlow<GoalsUiState> = mutableState.asStateFlow()
-
-    private val mutableEffects = Channel<GoalsEffect>(Channel.BUFFERED)
-    val effects: Flow<GoalsEffect> = mutableEffects.receiveAsFlow()
-
-    override fun GoalsUiState.startedRequest(busy: Boolean) = if (busy) copy(busy = true) else copy(loading = true)
-    override fun GoalsUiState.finishedRequest(busy: Boolean, error: ApiError?) =
-        if (busy) copy(busy = false, error = error) else copy(loading = false, error = error)
-
-    init { reload() }
+    // `state` = combine(store.state, mutableState) { … }.stateIn(viewModelScope, …)
 
     fun onEvent(event: GoalsEvent) = when (event) {
-        GoalsEvent.RetryClicked -> reload()
-        is GoalsEvent.CreateClicked -> create(event.name)
+        GoalsEvent.RetryClicked -> store.reload()
+        is GoalsEvent.CreateClicked -> create(event.title)
     }
 
-    private fun reload() = launchRequest(call = { api.list() }) { s, page -> s.copy(goals = page.items.map { it.toRow() }.toImmutableList()) }
-
-    private fun create(name: String) {
-        if (name.isBlank() || state.value.busy) return                // no-op guard
-        launchRequest(busy = true, call = { api.create(CreateGoalRequest(newClientId(), name.trim())) }) { s, _ ->
-            mutableEffects.trySend(GoalsEffect.Created)
-            s
-        }
+    private fun create(title: String) {
+        if (title.isBlank() || mutableState.value.busy) return          // no-op guard
+        launchRequest(call = { store.create(title.trim()) }, flag = Flag.Busy)
     }
 }
 ```
@@ -135,7 +139,7 @@ Every key in every `values*/strings.xml` — a parity test fails the build other
 
 ## 8. Guard the rules
 
-Copy the UI fitness tests from
+Copy the UI fitness tests (file shape **and** data path) from
 [`architecture-fitness-tests/templates/features`](../architecture-fitness-tests/templates/features/)
 into `features/src/jvmTest/.../conventions/` and pin the screen list.
 

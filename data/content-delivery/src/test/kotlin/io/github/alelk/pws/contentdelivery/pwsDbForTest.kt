@@ -24,7 +24,13 @@ fun inMemoryPwsDb(): PwsDatabase {
 fun bookContentWriter(db: PwsDatabase) = BookContentWriterImpl(db, RoomTransactionRunner(db))
 
 /** The production [BookImporterImpl] over [db], as Koin wires it. */
-fun bookImporter(db: PwsDatabase) = BookImporterImpl(ImportBookBundleUseCase(bookContentWriter(db)))
+fun bookImporter(db: PwsDatabase) = BookImporterImpl(ImportBookBundleUseCase(bookContentWriter(db), ImportMomentClock))
 
 /** The production [io.github.alelk.pws.domain.booklibrary.repository.InstalledBookRepository] over [db]. */
 fun installedBookRepository(db: PwsDatabase) = InstalledBookRepositoryImpl(db.installedBookDao())
+
+/** The install moment of these tests: none of them reads it (the use case is tested in pws-core). */
+@OptIn(kotlin.time.ExperimentalTime::class)
+private object ImportMomentClock : kotlin.time.Clock {
+  override fun now(): kotlin.time.Instant = kotlin.time.Instant.fromEpochMilliseconds(0)
+}

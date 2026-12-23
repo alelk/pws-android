@@ -1,0 +1,21 @@
+// Kotlin/Wasm: let the release job reuse the build job's wasm-opt result.
+//
+// Put in the web module's build.gradle.kts (the one with `wasmJs { binaries.executable() }`).
+//
+// Kotlin's `BinaryenExec` (the `compileProductionExecutableKotlinWasmJsOptimize` task) is
+// `@DisableCachingByDefault` (no reason given), so in a release job the unoptimized wasm comes FROM-CACHE and
+// wasm-opt still runs again: 9-12 minutes twice per release in family-planner. The task declares what it
+// reads and writes (the wasm by relative path, the arguments, the path of the wasm-opt it runs — which carries
+// Binaryen's version —, the output directory), so caching can be switched on. Verified on Kotlin Gradle
+// Plugin 2.4.10; before relying on it elsewhere, run the three checks of
+// references/ci-hardening.md → "A plugin's Exec task is not cacheable by default".
+//
+// The cache is the runner's local build cache: the path of the wasm-opt is in the key, so another Gradle user
+// home is a miss (safe: it rebuilds), never a stale hit. To undo, delete the block.
+//
+// Imports stay sorted (ktlint checks build scripts too): this one goes after `...targets.js...` imports.
+import org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec
+
+tasks.withType<BinaryenExec>().configureEach {
+    outputs.cacheIf("the output is a function of the declared inputs") { true }
+}

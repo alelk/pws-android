@@ -1,8 +1,9 @@
 ---
 name: compose-multiplatform-ui
-description: Use when designing or extending a Compose Multiplatform UI layer shared across platforms (web/wasm, Telegram, desktop, Android) — the features module + thin-shell pattern, layers (designsystem ← components ← screens ← app), Entry/Content/Leaf screens with one onEvent, androidx ViewModel + StateFlow with a shared Async (loading/busy/error) base and launchRequest, Channel effects, session-scoped Koin stores that die on logout/switch, shell chrome decided by one pure function (chromeOf: tabs/sidebar/banners, isFullScreen vs ownsBottom, one width breakpoint), a shared-device (kiosk) zone that is not a member, undo instead of confirm, a live-channel loss row, a closed markup subset for member/AI text, platform services as commonMain interfaces, Compose resources i18n with locale parity and a language order, canvas-on-web behaviour (no error boundary, text input, gestures, secure context), drag & drop, ViewModel testing. Apply after kmp-architecture; pair with compose-navigation3 and compose-design-system.
+description: >-
+  Use when designing or extending a Compose Multiplatform UI layer shared across platforms (web/wasm, Telegram, desktop, Android) — the features module + thin-shell pattern, layers (designsystem ← components ← screens ← app), Entry/Content/Leaf screens with one onEvent, the data path set before the first screen (one store owner, one DTO-to-model mapper, server facts, undroppable refusals), androidx ViewModel + StateFlow with one Request (loading/busy/error) shape and launchRequest, Channel effects, session-scoped Koin stores that die on logout/switch, shell chrome decided by one pure function (chromeOf: tabs/sidebar/banners, isFullScreen vs ownsBottom, one width breakpoint), a shared-device (kiosk) zone that is not a member, undo instead of confirm, a live-channel loss row, a closed markup subset for member/AI text, platform services as commonMain interfaces, Compose resources i18n with locale parity and a language order, canvas-on-web behaviour (no error boundary, text input, gestures, secure context), drag & drop, ViewModel testing. Apply after kmp-architecture; pair with compose-navigation3 and compose-design-system.
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
   requires: "kotlin-project-layout, kmp-architecture, kotlin-domain-modeling"
   project-types: "full-stack-kmp-app, compose-desktop, compose-mobile, compose-web"
 ---
@@ -52,8 +53,20 @@ internal fun GoalsContent(state: GoalsUiState, onEvent: (GoalsEvent) -> Unit, on
 
 - ❌ No platform code in `features` (`window.*`, `android.*`, `java.awt.*`) — interfaces in
   `commonMain`, implementations in shells.
-- ❌ No `server:*` imports; no `contract.*` DTO inside a composable — screens draw screen models /
-  domain types.
+- ❌ No `server:*` imports. No `contract.*` DTO in state classes, events, screen models or
+  composables: one mapper per DTO turns it into a typed model (value-class ids, dates, domain
+  enums) and stores serve models. *Mine:* every screen maps the DTO its own way and the compiler
+  sees only strings. Before the first screen, with its locks →
+  [`references/data-path.md`](references/data-path.md).
+- ✅ **One owner of server data**: a session store reads it, applies live deltas and runs **all
+  commands** (optimistic edit and rollback included); a ViewModel projects and keeps no copy.
+- ❌ The client never re-implements a server rule or reassembles a server aggregate — the API sends
+  the fact.
+- ❌ A refusal is never dropped: the compiler's unused-result check as an **error** on the client
+  and UI modules, plus a source rule against empty failure branches.
+- ✅ One owner of time (tenant zone, `now`, `today`), read in composables through a
+  `CompositionLocal` without a default; no `Clock.System` / device zone elsewhere.
+- ❌ A composable never injects a store or an API (platform services are fine).
 - ❌ No composable takes a `ViewModel` parameter; `Content` takes state + one `onEvent` + explicit
   navigation lambdas (no `*Callbacks` bags).
 - ❌ Never `remember { SomeViewModel() }` — `koinViewModel<T>()` in the Entry.
@@ -67,12 +80,13 @@ internal fun GoalsContent(state: GoalsUiState, onEvent: (GoalsEvent) -> Unit, on
   composition — `snapshotFlow` in `LaunchedEffect`.
 - ❌ Screens never use `MaterialTheme.*` or raw M3 components — `AppTheme.*` and design-system
   wrappers ([`compose-design-system`](../compose-design-system/SKILL.md)).
-- ✅ Screen state implements `Async` (`loading` / `busy` / `error`) or is a sealed stage type when
+- ✅ Screen state implements `Async` (one `Request`: `loading` / `busy` / `error`) or is a sealed stage type when
   fields genuinely differ per stage; the name for "an action the person started is in flight" is
   `busy` everywhere.
 - ✅ Tenant data lives in **session-scoped** stores (Koin `scope(SESSION)`), closed on logout /
   tenant switch — never in root singletons.
-- ✅ `collectAsStateWithLifecycle()` for ViewModel state.
+- ✅ `collectAsStateWithLifecycle()` for ViewModel state — declare `lifecycle-runtime-compose` and
+  lock it; as a written rule alone it was followed in 0 of 208 places.
 - ✅ Web: error boundary + global error reporting in the shell; guard every back-stack pop.
 - ✅ What the shell draws around a screen (tabs, sidebar, banners, "new version" row) is decided by
   **one pure function** `chromeOf(stack, windowWide, role)`; "no chrome at all" (`isFullScreen`) and
@@ -97,7 +111,8 @@ internal fun GoalsContent(state: GoalsUiState, onEvent: (GoalsEvent) -> Unit, on
 
 - [`references/shell-pattern.md`](references/shell-pattern.md) — what goes in shells vs `features`.
 - [`references/feature-module-structure.md`](references/feature-module-structure.md) — package layout and layer rules.
-- [`references/state-viewmodel.md`](references/state-viewmodel.md) — `Async`, `FeatureViewModel.launchRequest`, effects, Koin.
+- [`references/data-path.md`](references/data-path.md) — **read first**: one store owner, one typed border, server facts, refusals, time, locks.
+- [`references/state-viewmodel.md`](references/state-viewmodel.md) — `Request`/`Async`, `FeatureViewModel.launchRequest`, effects, Koin.
 - [`references/state-modeling.md`](references/state-modeling.md) — Entry/Content/Leaf, effects, forms, event naming.
 - [`references/session-scope.md`](references/session-scope.md) — session-scoped stores, logout/switch, SSE lifetime.
 - [`references/performance.md`](references/performance.md) — stability, immutable collections, `derivedStateOf`, keys.
@@ -114,7 +129,7 @@ internal fun GoalsContent(state: GoalsUiState, onEvent: (GoalsEvent) -> Unit, on
 
 ## Templates
 
-- [`templates/features/Async.kt`](templates/features/Async.kt), [`FeatureViewModel.kt`](templates/features/FeatureViewModel.kt) — shared state base.
+- [`templates/features/Async.kt`](templates/features/Async.kt) (`Request`, `Async`, `Flag`), [`FeatureViewModel.kt`](templates/features/FeatureViewModel.kt) — shared state base.
 - [`templates/features/ShellChrome.kt`](templates/features/ShellChrome.kt) — `chromeOf` / `ownsBottom` / `chromeInset` / `canonicalStack`.
 - [`templates/features/PreferencesStorage.kt`](templates/features/PreferencesStorage.kt), [`build.gradle.kts.snippet`](templates/features/build.gradle.kts.snippet).
 

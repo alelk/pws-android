@@ -115,7 +115,7 @@ class SearchSchemaAndroidTest :
           Arb.songEntity().next(rs).copy(id = SongId(id), name = name, lyric = lyric, edited = false)
         db.bookDao().insert(listOf(book))
         db.bookStatisticDao().insert(listOf(BookStatisticEntity(id = book.id, priority = 10)))
-        db.songDao().insert(listOf(song(1, "Ґанок", "Єдиний їжак"), song(2, "П'ять хлібів", "пʼять хлібів")))
+        db.songDao().insertOrReplace(listOf(song(1, "Ґанок", "Єдиний їжак"), song(2, "П'ять хлібів", "пʼять хлібів")))
         db.songNumberDao().insert(
           listOf(
             SongNumberEntity(bookId = book.id, songId = SongId(1), number = 1, priority = 0),
@@ -134,7 +134,7 @@ class SearchSchemaAndroidTest :
 
         // every write path keeps the index consistent
         db.songDao().update(song(2, "П'ять хлібів", "дві рибини"))
-        db.songDao().insert(song(1, "Ґанок", "замінений текст")) // REPLACE of an existing song
+        db.songDao().insertOrReplace(listOf(song(1, "Ґанок", "замінений текст"))) // REPLACE of an existing song
         db.songDao().insert(song(3, "Їжачок", "нова"))
         db.songDao().deleteById(SongId(2))
         db.indexed("едини").shouldBeEmpty()

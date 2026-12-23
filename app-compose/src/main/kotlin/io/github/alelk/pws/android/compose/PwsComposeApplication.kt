@@ -13,6 +13,7 @@ import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.features.di.appScreenModule
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -108,8 +109,14 @@ class PwsComposeApplication : Application() {
     // gate opens in `finally` — a failed migration must never keep the app on the loading screen.
     applicationScope.launch {
       try {
-        runCatching { flavorStartupTasks(GlobalContext.get()) }
-          .onFailure { telemetry.recordError(it, "flavor_startup_failed") }
+        // Android lifecycle (L6 KNOWN): a failed flavor task is a non-fatal, a cancellation is not (rethrown first).
+        try {
+          flavorStartupTasks(GlobalContext.get())
+        } catch (e: CancellationException) {
+          throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+          telemetry.recordError(e, "flavor_startup_failed")
+        }
         val outcomes = PwsDatabaseProvider.runLegacyMigration(this@PwsComposeApplication, get())
         telemetry.reportLegacyMigration(outcomes)
       } finally {

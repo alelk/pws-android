@@ -88,11 +88,23 @@ desktop frame — but not through `AppShell` — stays green while the shell dro
 width ([`shell-chrome.md`](shell-chrome.md)). Frames that are *about* chrome (tabs, sidebar,
 banners, own-bottom screens, the undo capsule's inset) go through the real shell.
 
-**Gallery at scale.** A product of ~50 routes ends up with ~80 gallery test classes. Keep sample
-data in one shared fixture set, render every frame in each skin × theme, and — when a designer
-supplies reference images — record a frame-by-frame acceptance table "gallery frame ↔ reference"
-in the step plan. The designer-pass *process* (audit → scenarios → words → acceptance table) is
-planned as a separate skill (`designer-pass-process`, later wave).
+**Keep the gallery from becoming the test suite.** It asserts nothing, so it must cost nothing in
+the gate. In one project it had grown to 26 % of UI test lines and ≈ 90 % of their run time (660
+frames, almost three minutes, not one assertion), with files cut by plan step, so every signature change spread over
+them. Rules:
+
+- A **separate task** (`designGallery`) runs it; `jvmTest` compiles it (it cannot rot) and excludes
+  it from the run — snippet in
+  [`compose-design-system`](../../compose-design-system/references/wrappers-and-review.md#previews-and-gallery).
+- **One file per screen area**; a frame is a state of a screen, never "what step 12 added".
+- A second theme, locale or width only where the frame then shows something different.
+- Shared sample data lives in a `fixtures` package outside the gallery.
+- The crash coverage the gallery gave by accident becomes a small **smoke test** in `jvmTest`: each
+  main screen × loading / empty / data / refused × role, asserting only that composition survives
+  (on a canvas a composition crash is a dead page). Seconds, not minutes.
+
+When a designer supplies reference images, record a frame-by-frame acceptance table in the step
+plan; the designer-pass *process* is planned as a separate skill (`designer-pass-process`).
 
 ## Anti-patterns
 

@@ -32,10 +32,12 @@
 - [ ] Gradle publish task works with release and prerelease versions.
 - [ ] `-Pversion=<value>` is passed correctly in `publish.sh`.
 - [ ] Published package is accessible in the target registry.
-- [ ] `cleanup-packages.yml` workflow is present.
-- [ ] Cleanup dry-run passes (lists packages without errors).
+- [ ] `cleanup-packages.yml` workflow is present (`references/package-cleanup.md`).
+- [ ] Cleanup dry-run passes: the job summary table lists every package, no `FAILED` rows.
 - [ ] `PKG_PREFIX` in `cleanup-packages.yml` matches the project's Maven group prefix.
 - [ ] If packages span multiple repositories, `PACKAGES_PAT` secret is configured.
+- [ ] Cleanup ranks by semver (not date), never deletes releases unless `min_releases_to_keep` is set,
+      and passes inputs through `env:` (no `${{ inputs.* }}` inside `script:`).
 
 ## Artifact flow — frontend-webapp
 
@@ -63,6 +65,12 @@
 - [ ] Docker layer caching (`cache-from: type=gha`) is enabled.
 - [ ] Image is accessible in GHCR after a successful publish.
 - [ ] Private dependencies reach the build through BuildKit secrets, never build-args.
+- [ ] `cleanup-packages.yml` (docker-app template) is present; `DEFAULT_PACKAGES` lists every published
+      image package and `VARIANT_RE` covers the image variants (`references/package-cleanup.md`).
+- [ ] GHCR cleanup dry-run: the log shows the ranking with the `(delete)` cut-off, the pinned versions
+      with reasons, `Would free: <size>` (not `unknown`), and the job summary has a per-package table.
+- [ ] `latest`/moving tags and attestation tags (`sha256-*.sig`) are shown as pinned, never as deletions;
+      untagged cleanup is fail-closed with a 6 h grace period.
 
 ## Artifact verification
 
@@ -88,6 +96,9 @@
       generated sources: after changing `app.version`, `compile*` tasks stay `UP-TO-DATE`.
 - [ ] The release job's heavy Gradle tasks are `FROM-CACHE`/`UP-TO-DATE` in its log (or it consumes
       the build job's artifacts) — it does not rebuild from scratch.
+- [ ] A Kotlin/Wasm release does not run wasm-opt twice: `…Optimize` is `FROM-CACHE` in the release job's
+      log (`BinaryenExec` is not cacheable by default — `templates/shared/wasm-opt-cache.gradle.kts.snippet`).
+- [ ] `--init-script` task timings print once (a composite build's included builds do not repeat the report).
 - [ ] `.github/release/package-lock.json` has no `resolved` URL pointing at a proxy or localhost.
 - [ ] On a self-hosted runner, every Gradle job ends with an `if: always()` step that stops the
       Gradle and Kotlin daemons (the release job also before the image build); the hosted

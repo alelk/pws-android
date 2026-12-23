@@ -3,7 +3,13 @@
 ## Architecture
 
 - [ ] All screens and components are in `features/commonMain`; shells hold only glue
-- [ ] No `server:*` imports in `features`; no `contract.*` DTO inside a composable
+- [ ] No `server:*` imports in `features`
+- [ ] Data path ([`data-path.md`](../references/data-path.md)): one store owns each piece of server data and its commands; one mapper per DTO; no DTO, string id or string date in state, events or composables
+- [ ] No server rule or aggregate re-implemented on the client
+- [ ] Unused-result check is a compile error; empty failure branches are locked
+- [ ] One clock service; no `Clock.System` / device zone outside it
+- [ ] No store or API injected in a composable
+- [ ] `UiDataPathRatchetTest` present; its lists did not grow
 - [ ] Layers respected: `designsystem` ← `components` ← screens ← `app`; no screen imports another screen
 - [ ] Navigation centralised in `app/`
 - [ ] Platform services are `commonMain` interfaces with shell implementations bound in Koin
@@ -11,7 +17,7 @@
 ## Screens
 
 - [ ] Every Entry has a pure `Content(state, onEvent, on*)`; no `ViewModel` parameter, no `*Callbacks` bag
-- [ ] State implements `Async` (`loading`/`busy`/`error`) or is a sealed stage type; `busy` is the only name for in-flight actions
+- [ ] State implements `Async` (one `Request`) or is a sealed stage type; `busy` is the only name for in-flight actions
 - [ ] Requests go through `launchRequest` (flag lowered on both branches); no `runCatching`
 - [ ] One-shot events are `Channel` effects, never `Boolean` flags in state
 - [ ] No UI decision by wire strings; screens draw domain types / screen models

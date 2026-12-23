@@ -1,8 +1,8 @@
 ---
 name: architecture-fitness-tests
-description: Use when a rule of the codebase (layering, naming, API shape, schema invariants, UI conventions, i18n parity, "only X may do Y") is written in a document or checklist but nothing fails when it is broken — turn it into a fitness test that runs inside ./gradlew build. Covers source-scanning Kotest tests with KNOWN_* ratchets as Map<item, reason> compared by exact equality, vacuity guards with floors, guard/lock/pair triples, capability ownership (who may call, construct or even name a port; perimeters between contexts), closed-set guards (sealedSubclasses == table, when without else, no hand lists), bounded-context order and package cycles (Tarjan), contract conventions (discriminators, snake_case, request naming, client ids on creates, one JSON policy), the HTTP surface pinned from the live Ktor routing tree as a security matrix (auth provider, rate bucket, custom marker nodes like audit=), wire vocabulary and error-code locks, schema invariants via pg_catalog, UI/locale rules, Konsist/ArchUnit trade-offs.
+description: Use when a codebase rule (layering, naming, API shape, schema invariants, UI conventions, i18n parity, "only X may do Y") is written in a document or checklist but nothing fails when it is broken — turn it into a fitness test that runs inside ./gradlew build. Covers source-scanning Kotest tests with KNOWN_* ratchets as maps of items to reasons compared by exact equality, vacuity guards with floors, guard/lock/pair triples, capability ownership (who may call, construct or even name a port; perimeters between contexts), closed-set guards (sealedSubclasses == table, when without else, no hand lists), bounded-context order and package cycles (Tarjan), contract conventions (discriminators, snake_case, request naming, client ids on creates, one JSON policy), the HTTP surface pinned from the live Ktor routing tree as a security matrix (auth provider, rate bucket, custom marker nodes like audit=), wire vocabulary and error-code locks, schema invariants via pg_catalog, UI/locale rules, Konsist/ArchUnit trade-offs.
 metadata:
-  version: "1.2.0"
+  version: "1.4.0"
   requires: "kotlin-project-layout"
   project-types: "any-kotlin-project"
 ---
@@ -39,6 +39,10 @@ private val KNOWN_MATERIAL_THEME_USES: Map<String, String> =
 - Adopt a rule on a messy codebase by listing today's violations; the build then gates *new* ones.
 - A list that must never grow (public routes, RLS exemptions, unlimited routes, callers allowed to
   keep writes on a refusal) is **pinned**: adding a name is a decision (ADR), with its reason.
+- A debt of **hundreds** of entries goes into resource files (`<count> <key>  # reason`), compared the
+  same way; on a mismatch the test writes the proposed list under `build/`. Each such rule keeps a
+  **permanent planted violation and an innocent sample** beside it: a regex goes blind when a
+  refactoring changes the idiom it matches.
 - Prefer a **property** over a list whenever a criterion exists ("a table may skip RLS only if it
   turns an identifier into a tenant") — then the list is the property's current extension.
 
@@ -99,6 +103,12 @@ private val KNOWN_MATERIAL_THEME_USES: Map<String, String> =
 | Domain     | `ContextDependencyTest`       | imports never point to a later bounded context; no new package cycles inside a context |
 | Domain     | `CapabilityOwnershipTest`     | who may **call** `x(`, **construct** `T(`, or **name** a port at all — a closed `Map<file, reason>`; perimeters between contexts |
 | Domain     | `ClosedSetTest`               | the classification table == `sealedSubclasses`; the classifier's `when` has no `else`; nobody compares or hand-lists a closed value |
+| Domain     | `RightsParityTest`            | one rights function per aggregate: projection (`actions`) ⇔ use-case guard over a combination generator; actions without own use-case in a reasoned map ([kotlin-domain-modeling / action-rights.md](../kotlin-domain-modeling/references/action-rights.md)) |
+| Domain     | `FieldsAreClassifiedTest`     | every property of an entity and its spec classes is in the edit-scope classification table; a new field is red until classified |
+| Domain     | `SameRequestComparesWholeTest` | every idempotent create's `sameRequest` is one `==` over the normalised request, or in a reasoned exceptions map |
+| Domain     | `PersistedErrorTextTest`      | no `DomainError.toString()` / `.message` flows into a persisted field; stored failures are closed codes |
+| Infra      | `RollbackOnlyInRunnerTest`    | `.rollback()` appears in `src/main` only in the transaction runner; helpers mark the transaction tainted |
+| Infra      | `ConflictReadersTest`         | under a tenant write gate, `is DomainError.Conflict` is read only in a closed `KNOWN_CONFLICT_READERS` map (no "carry on after a lost race") |
 | Contract   | `ContractConventionsTest`     | discriminators, snake_case `@SerialName`, `<Verb><Noun>Request`, no dual-role DTOs, `version` naming, one `Json {}`, list envelopes, creates carry the client's `id`, client interface shape |
 | API        | `ApiSurfaceTest`              | the live route table = `api-surface.txt` (`auth=` provider, `rl=` buckets, marker columns); public / device / unlimited routes pinned with reasons; `default` bucket first; kebab-case; one param name per position; no duplicates |
 | API        | `MarkerCoverageTest`          | a closed domain list (audit kinds) vs the marker column of the live tree, both ways   |
@@ -106,6 +116,7 @@ private val KNOWN_MATERIAL_THEME_USES: Map<String, String> =
 | Wire       | `WireVocabularyTest`, `ErrorCodeLiteralTest`, `ErrorReasonTest` | enum values on the wire pinned in `wire-vocabulary.txt`; no literal error code; no screen reads `message` — snippets in [`references/wire-vocabulary.md`](references/wire-vocabulary.md), full recipe in [`format-locks`](../format-locks/SKILL.md) |
 | Schema     | `SchemaBaselineTest`          | RLS flags, composite tenant keys and FKs, indexed cascading FKs, no DB-clock timestamps, domains vs repeated CHECKs, journal and column grants, uuid columns are FKs, text columns have ceilings |
 | UI         | `UiConventionsTest`           | no `MaterialTheme`/raw M3 in screens, no dp literals, design system is a leaf, no wire strings, no contract DTO in composables, no ViewModel params, one `busy` name, file size |
+| UI         | `UiDataPathRatchetTest`       | the path of data, not the shape of files: no DTO in state/events/composables, one mapper per DTO, typed ids, dates parsed at the border, no store/API in composables, one clock, no empty failure branch |
 | UI         | `ScreenSurfaceTest`           | the set of screen entries is pinned; every Entry has a Content; no one-shot Boolean flags |
 | UI         | `SheetHeightTest`, `HintRulesTest`, `ShellChromeBoundaryTest` | sheet height named per call; a closed hint list, one per screen; shell chrome stays in the shell — owned by [`compose-design-system`](../compose-design-system/references/wrappers-and-review.md) and [`compose-multiplatform-ui`](../compose-multiplatform-ui/references/shell-chrome.md) |
 | i18n       | `ResourceKeysTest`            | every locale has the same keys; no glyphs the bundled font can't draw                  |

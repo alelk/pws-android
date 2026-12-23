@@ -194,7 +194,7 @@ internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabas
         // occur if we inserted songs per-book using REPLACE and the same song appears in
         // multiple books (replacing a song deletes its song_number rows via ON DELETE CASCADE).
         val allSongs = books.flatMap { it.songs }.distinctBy { it.id }
-        currentDatabase.songDao().insert(allSongs)
+        currentDatabase.songDao().insertOrReplace(allSongs)
 
         for (bookData in books) {
           if (currentDatabase.bookDao().getById(bookData.book.id) != null) continue

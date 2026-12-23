@@ -5,6 +5,7 @@ import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.domain.telemetry.TelemetryEvent
 import io.github.alelk.pws.domain.telemetry.TelemetryResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,8 @@ class PaymentController(
   private suspend fun checkAuthAndLoadPurchases() {
     val authorized = try {
       provider.authStatus() == AuthStatus.AUTHORIZED
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       _uiState.update { it.copy(isAuthorized = false, error = PaymentError.AuthCheckFailed(e)) }
       // Store-SDK failures degrade silently for the user; without a non-fatal they would be
@@ -93,6 +96,8 @@ class PaymentController(
       // Only paid purchases / active subscriptions are "owned"; the sync applies the same filter.
       _uiState.update { it.copy(purchases = purchases.filter { p -> p.isPaid }) }
       purchaseSync.sync(purchases)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       _uiState.update { it.copy(error = PaymentError.PurchasesLoadingFailed(e)) }
       telemetry.recordError(e, "payment_purchases_load_failed", mapOf(TelemetryAttr.STAGE to "purchases"))
@@ -102,6 +107,8 @@ class PaymentController(
   private suspend fun loadProducts() {
     try {
       _uiState.update { it.copy(products = provider.products(ProductIds.ALL)) }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       _uiState.update { it.copy(error = PaymentError.ProductsLoadingFailed(e)) }
       telemetry.recordError(e, "payment_products_load_failed", mapOf(TelemetryAttr.STAGE to "products"))
@@ -117,8 +124,13 @@ class PaymentController(
           reportPurchase(TelemetryResult.OK)
           // Lifetime is granted at once (a later purchases() hiccup must not lose it); a
           // subscription's expiry arrives with the purchases list below.
-          runCatching { purchaseSync.onPurchaseSucceeded(productId) }
-            .onFailure { e -> telemetry.recordError(e, "purchase_grant_failed", mapOf(TelemetryAttr.STAGE to "grant")) }
+          try {
+            purchaseSync.onPurchaseSucceeded(productId)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            telemetry.recordError(e, "purchase_grant_failed", mapOf(TelemetryAttr.STAGE to "grant"))
+          }
           loadPurchases()
         }
 

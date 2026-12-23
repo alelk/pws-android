@@ -122,7 +122,8 @@ class BackupGoldenTest :
           val ds = dataStore(backgroundScope)
           ds.edit { it[theme] = "dark" }
 
-          BackupManager(db, ds).restoreBackup(Backup(settings = mapOf("app-theme" to "system")))
+          val metadata = Backup.Metadata(LocalDateTime(2026, 1, 1, 0, 0))
+          BackupManager(db, ds).restoreBackup(Backup(metadata = metadata, settings = mapOf("app-theme" to "system")))
 
           ds.data.first()[theme] shouldBe "system"
           db.close()

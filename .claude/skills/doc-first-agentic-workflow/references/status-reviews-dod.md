@@ -35,6 +35,16 @@ Snapshot: commit <sha>.
   operator) is a security review; the step that executes it cites its finding ids. A short,
   adversarial re-check *inside* a step is a different tool → [`hostile-recheck`](../../hostile-recheck/SKILL.md).
 - Findings reference stable IDs (F-07) so plans and ADRs can cite them.
+- **A domain review before the last deploy where data can still be reset.** Ask one question:
+  *where does the architecture hold by discipline rather than by structure?* That means a rule kept
+  only because every author remembers it, and not by a type, a single function or a failing test.
+  Examples: rights decided in several places, two concurrency models, hot reads that grow with
+  history, failures stored as text, events that make consumers re-derive the state. Each finding
+  gets a priority and the answer to "does fixing it need a migration?", and the steps that close it
+  follow before the deploy. What to get right on day one and what to leave simple →
+  [kotlin-domain-modeling / day-one-vs-later.md](../../kotlin-domain-modeling/references/day-one-vs-later.md).
+  Evidence: family-planner review 2026-12-07 (13 findings; "five places held by discipline"),
+  closed by steps 123–124 before production, with additive migrations only (no live-data rewrite).
 
 ## Definition of Done (code)
 

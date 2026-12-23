@@ -21,9 +21,16 @@
 - [ ] Verb-named class; `<Verb><Noun>Command` in the same file; one `suspend operator fun invoke`
 - [ ] `TransactionRunner` with an explicit `TenantContext`; RO for reads, RW for writes
 - [ ] `Clock` injected; `clock.now()` read once and used for every event of the command
-- [ ] Authorisation decided in the use-case from actor fields of the command
+- [ ] Authorisation decided in the use-case from actor fields of the command; once a second place
+      decides the same right (client `actions`, counters, another route), one `refusalOf` function is
+      asked by all of them, with a parity test over all combinations
+- [ ] Every path that changes status asks the rights function — moves, timers, imports, generic
+      by-id routes included; facts come from one builder per source, `now` included
+- [ ] Edit scopes are allow-lists; every entity field is classified and a new field is red
 - [ ] Updates pass `expectedVersion`; stale → `Conflict`
 - [ ] Creates are idempotent (`insertOrExisting`): replay → same answer, no events; different body → `Conflict`
+- [ ] `sameRequest` is one `==` over the whole normalised request (child rows such as attachments included)
+- [ ] A direct terminal command replayed by the same actor after it succeeded answers the current state
 - [ ] Writes use `inRwTransaction` (a `Left` rolls back); `inRwTransactionKeepingWrites` only where the
       write is the record of the refusal, and that file is in `KNOWN_COMMITS_ON_LEFT` with a reason
 - [ ] The use-case KDoc says what a refusal leaves behind (nothing, or the named record)
@@ -34,6 +41,10 @@
 
 - [ ] Every mutation appends its events to `EventOutbox` in the same transaction and returns `Outcome`
 - [ ] Events carry tenant id, `occurredAt` (supplied, not defaulted), `actor`
+- [ ] Events carry the facts their consumers decide by (how/who closed, previous assignee); consumers
+      never re-derive them from the current state
+- [ ] Stored failure reasons are closed codes with `other`; no `toString()`/`message` in a persisted field
+- [ ] Hot-read ports take a window (`from`, `through`); no query from the epoch or over a whole queue
 
 ## Tests
 

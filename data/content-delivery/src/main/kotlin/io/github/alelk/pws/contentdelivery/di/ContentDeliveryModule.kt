@@ -9,14 +9,14 @@ import io.github.alelk.pws.contentdelivery.install.ImportBundleFromFileUseCase
 import io.github.alelk.pws.contentdelivery.install.InstallBookUseCaseImpl
 import io.github.alelk.pws.contentdelivery.install.SeedBooksFromAssetsUseCase
 import io.github.alelk.pws.contentdelivery.install.UninstallBookUseCaseImpl
-import io.github.alelk.pws.contentdelivery.install.UpdateBookUseCaseImpl
+import io.github.alelk.pws.contentdelivery.install.UpdateInstalledBookUseCaseImpl
 import io.github.alelk.pws.domain.booklibrary.model.ContentSource
 import io.github.alelk.pws.domain.booklibrary.repository.BookCatalogRepository
 import io.github.alelk.pws.domain.booklibrary.repository.BookContentWriter
 import io.github.alelk.pws.domain.booklibrary.repository.InstalledBookReadRepository
 import io.github.alelk.pws.domain.booklibrary.usecase.InstallBookUseCase
 import io.github.alelk.pws.domain.booklibrary.usecase.UninstallBookUseCase
-import io.github.alelk.pws.domain.booklibrary.usecase.UpdateBookUseCase
+import io.github.alelk.pws.domain.booklibrary.usecase.UpdateInstalledBookUseCase
 import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.portable.booklibrary.ImportBookBundleUseCase
@@ -57,7 +57,7 @@ fun contentDeliveryModule(
         )
     } bind BookCatalogRepository::class
 
-    single { ImportBookBundleUseCase(get<BookContentWriter>()) }
+    single { ImportBookBundleUseCase(get<BookContentWriter>(), get<kotlin.time.Clock>()) }
 
     single { BookImporterImpl(get<ImportBookBundleUseCase>()) }
 
@@ -91,8 +91,8 @@ fun contentDeliveryModule(
     } bind InstallBookUseCase::class
 
     single {
-        UpdateBookUseCaseImpl(get<InstallBookUseCase>())
-    } bind UpdateBookUseCase::class
+        UpdateInstalledBookUseCaseImpl(get<InstallBookUseCase>())
+    } bind UpdateInstalledBookUseCase::class
 
     single {
         UninstallBookUseCaseImpl(get<BookContentWriter>())

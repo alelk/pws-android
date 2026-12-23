@@ -19,7 +19,5 @@
     <ID>MaxLineLength:SeedBooksFromAssetsUseCaseTest.kt$SeedBooksFromAssetsUseCaseTest$useCase.seedBundles(listOf("Book-1-debug-1.0.book.yaml.gz.enc")) { bundleBytes(book, version = Version(1, 0), lyric = "v1") }</ID>
     <ID>MaxLineLength:SeedBooksFromAssetsUseCaseTest.kt$SeedBooksFromAssetsUseCaseTest$useCase.seedBundles(listOf("Book-1-debug-2.0.book.yaml.gz.enc")) { bundleBytes(book, version = Version(2, 0), lyric = "v2") }</ID>
     <ID>MaxLineLength:SeedBooksFromAssetsUseCaseTest.kt$SeedBooksFromAssetsUseCaseTest$val bundle = Arb.bookBundle(book = Arb.portableBook(id = Arb.constant(book)), songs = Arb.constant(listOf(song))).next(rs)</ID>
-    <ID>TooGenericExceptionCaught:ImportBundleFromFileUseCase.kt$ImportBundleFromFileUseCase$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:InstallBookUseCaseImpl.kt$InstallBookUseCaseImpl$e: Exception</ID>
   </CurrentIssues>
 </SmellBaseline>

@@ -53,10 +53,11 @@ around.** `pws-core` must not import Android types.
 
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
-  MainActivity.kt                  activity + ExternalActions impls + DataStore reads
+  MainActivity.kt                  activity + ExternalActions impls (does not read DataStore)
   PwsComposeApplication.kt         Koin init + module wiring
   ThemePreferences.kt              DataStore keys / serialisers
   BackupManager.kt                 backup orchestration
+  CatchingFailure.kt               the module's one catching helper (cancellation rethrown first)
   donation/                        flavor-specific donation flow
 app-compose/src/<flavor>/          flavor-specific overrides (ru / uk / full / rustore)
 ```
@@ -81,17 +82,21 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
 ```
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ContentKeyProvider.kt              fun interface — decouples key from :data:db-android
-  catalog/BookCatalogRepositoryImpl  Ktor GET → parse books-catalog.json → BookCatalogEntry
+  CatchingFailure.kt                 the module's one catching helper (cancellation rethrown first)
+  catalog/                           BookCatalogRepositoryImpl (Ktor GET → books-catalog.json → BookCatalogEntry),
+                                     MultiSourceBookCatalogRepository, PreferredCatalogSourceStore (+ SharedPrefs impl)
   install/
-    BookImporterImpl.kt              BookBundle → Room withTransaction (Book, Song, Number, Tag)
-    BookUninstallerImpl.kt           FK-ordered deletion; guards ASSET source
+    BookImporterImpl.kt              BookBundle → Room transaction
     InstallBookUseCaseImpl.kt        download (Ktor+onDownload progress) → SHA-256 → decrypt → import
-    UninstallBookUseCaseImpl.kt
+    UninstallBookUseCaseImpl.kt      deletion; guards ASSET source
+    UpdateInstalledBookUseCaseImpl.kt  re-download + import (pws-core UpdateInstalledBookUseCase)
+    ImportBundleFromFileUseCase.kt, SeedBooksFromAssetsUseCase.kt
   di/ContentDeliveryModule.kt        Koin module factory(catalogUrl, keyProvider)
 ```
 
 HttpClient singleton (CIO engine) created in `ContentDeliveryModule`, shared by catalog +
-downloader.
+downloader. `InstallBookUseCase`, `UninstallBookUseCase` and `UpdateInstalledBookUseCase` are the `fun interface`s of pws-core
+`:domain/booklibrary/usecase` (the only use cases with a platform implementation, `UseCaseShapeTest`).
 
 ### E2E
 
@@ -114,4 +119,4 @@ e2e/
 | Full app build (all flavors)      | `./build-compose.sh`                              |
 | E2E smoke (Maestro, RU flavor)    | `./e2e/scripts/run-local.sh --flavor ru`          |
 
-Last reviewed: 2026-06-19
+Last reviewed: 2026-12-23 (domain refactoring, stage 16.1)

@@ -77,6 +77,13 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
 - **DB security:** SQLCipher + Android Keystore — see [
   `docs/data-security.md`](docs/data-security.md).
 - **Backup/restore:** `BackupManager` + `BackupService` in `:app-compose`.
+- **Errors, cancellation, time (pws-core domain refactoring, 2026-12):** ports and use cases return `Either<DomainError, T>`
+  (see [`../pws-core/AGENTS.md`](../pws-core/AGENTS.md) §3); screens show `UiMessage.from(error)`, never `error.message`. Each adapter module here has
+  **one** catching helper — `catchingFailure { }` (`:data:content-delivery`, `:app-compose`): `CancellationException` is rethrown first, an
+  `Exception` becomes `Result.failure`. A cancelled install or backup import is not a failure (no telemetry error, no `DownloadState.Error`).
+  `Clock` is provided by Koin (`ContentDeliveryModule` passes it to `ImportBookBundleUseCase`); do not call `Clock.System` in new code.
+- **Auto Backup:** scheduled by an `AfterCommitListener` of pws-core `RoomTransactionRunner` after **any** committed write transaction —
+  there is no `onDataChanged()` call to add in repositories or here.
 
 Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/MODULES.md`](docs/MODULES.md).
 
@@ -105,6 +112,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
   ├ BackupManager.kt             backup orchestration
+  ├ CatchingFailure.kt           the module's one catching helper
   └ donation/                    flavor-specific donation flow
 
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
@@ -122,12 +130,15 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
 
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ├ ContentKeyProvider.kt        fun interface — decouples encryption key from db-android
-  ├ catalog/BookCatalogRepositoryImpl.kt  Ktor HTTP → parse books-catalog.json → BookCatalogEntry list
+  ├ CatchingFailure.kt           the module's one catching helper (cancellation rethrown first)
+  ├ catalog/                     BookCatalogRepositoryImpl (Ktor → books-catalog.json → BookCatalogEntry), MultiSourceBookCatalogRepository,
+  │                              PreferredCatalogSourceStore (+ SharedPrefs impl)
   ├ install/
-  │   ├ BookImporterImpl.kt      BookBundle → Room transaction (upsert Book, Songs, Numbers, Tags)
-  │   ├ BookUninstallerImpl.kt   Room transaction delete with FK order; blocks ASSET source
+  │   ├ BookImporterImpl.kt      BookBundle → Room transaction
   │   ├ InstallBookUseCaseImpl.kt  download (Ktor+progress) → verify SHA-256 → decrypt → import
-  │   └ UninstallBookUseCaseImpl.kt
+  │   ├ UninstallBookUseCaseImpl.kt   deletion; blocks ASSET source
+  │   ├ UpdateInstalledBookUseCaseImpl.kt  re-download + import (implements pws-core `UpdateInstalledBookUseCase`)
+  │   ├ ImportBundleFromFileUseCase.kt, SeedBooksFromAssetsUseCase.kt
   └ di/ContentDeliveryModule.kt  Koin module — accepts catalogUrl + ContentKeyProvider
 
 e2e/                             Maestro E2E flows + reports
@@ -201,6 +212,15 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 - ❌ **RuStore SDK (`ru.rustore.*`) only under `src/rustore` / `src/testRustore`** —
   `PaymentSdkIsolationTest`.
 - ❌ **No hardcoded `Toast.makeText(…, "text")` in the shell** — `ShellStringsTest` (ratchet).
+- ❌ **No bare `runCatching` / `catch (e: Exception)` around suspend code outside the module's `catchingFailure`** — a swallowed
+  `CancellationException` turns leaving a screen into a "failed install". Pinned by `AdapterCatchingRatchetTest` (`KNOWN_*` only shrinks); behaviour:
+  `CancellationNotAFailureTest`, `CatalogCancellationTest`; installs: `CancellationInsideInstallTest` (Robolectric).
+- ✅ **Use cases here follow pws-core shape**: `UpdateInstalledBookUseCaseImpl`, `InstallBookUseCaseImpl`, `UninstallBookUseCaseImpl` implement the
+  `fun interface`s of `:domain/booklibrary/usecase` (the only use cases with a platform implementation, `UseCaseShapeTest` in pws-core).
+- ✅ **Nested transactions behave like on the JVM driver** (the inner block joins the outer one; the outer `Left` rolls back) also with SQLCipher —
+  `NestedTransactionCompatModeTest` (`:data:db-android`, Robolectric: **runs on the owner's Mac only**, not in the agent sandbox).
+- ⚠️ **Robolectric tests are not run in the agent sandbox** (linux-arm64): `:data:db-android`, `:app-compose`, `:data:content-delivery` unit tests that need
+  native SQLite or `Context` are compiled here and run on the Mac — say "not run" in reports, do not claim them green.
 
 ### Secrets / signing
 

@@ -2,7 +2,7 @@
 name: doc-first-agentic-workflow
 description: Use when organising a software project so AI coding agents (Claude Code, Codex, Junie) implement it reliably — documentation-first with doc statuses (todo/draft/stable) and maturity markers (now/seam/later), a numbered docs tree, ADRs (immutable, superseded or amended), layered agent entry files (AGENTS.md, CLAUDE.md with a size-budgeted current phase, PROJECT_CONTEXT.md, skills), step plans with closed decisions (reversible at discretion, irreversible asked), the step's mine with locks written first and proven red, stages as executable files with an executor protocol (strict order, no decisions beyond the plan, no drive-by fixes, notes, green gate per stage, commits on request or pre-authorised), orchestrated runs (orchestrator + sub-agents, file ownership, model tiers, resume, autonomous-decisions log), numbered owner questions, a close stage (scenario, acceptance numbers, honest not-run list, hostile re-check), project-status, reviews, Definition of Done, context economy.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   requires: ""
   project-types: "any-project-built-with-ai-agents"
 ---

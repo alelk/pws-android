@@ -2,7 +2,8 @@ package io.github.alelk.pws.contentdelivery.install
 
 import arrow.core.getOrElse
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
-import io.github.alelk.pws.domain.core.error.UpsertError
+import io.github.alelk.pws.domain.core.error.DomainError
+import io.github.alelk.pws.domain.core.error.describe
 import io.github.alelk.pws.portable.booklibrary.ImportBookBundleUseCase
 import io.github.alelk.pws.portable.model.BookBundle
 import timber.log.Timber
@@ -29,8 +30,8 @@ class BookImporterImpl(private val importBookBundle: ImportBookBundleUseCase) {
   }
 
   /** The failure as it was thrown before the move: the original exception of the failed write. */
-  private fun UpsertError.toThrowable(): Throwable = when (this) {
-    is UpsertError.UnknownError -> cause ?: IllegalStateException(message)
-    is UpsertError.ValidationError -> IllegalStateException(message)
+  private fun DomainError.toThrowable(): Throwable {
+    val cause = (this as? DomainError.Infrastructure)?.cause
+    return cause ?: IllegalStateException(describe())
   }
 }

@@ -34,7 +34,7 @@ class SongTextSuggestionsTest :
       val song: SongEntity = Arb.songEntity().next(rs).copy(id = SongId(1), name = name, lyric = lyric, edited = false)
       bookDao().insert(listOf(book))
       bookStatisticDao().insert(listOf(BookStatisticEntity(id = book.id, priority = 10)))
-      songDao().insert(listOf(song))
+      songDao().insertOrReplace(listOf(song))
       songNumberDao().insert(listOf(SongNumberEntity(bookId = book.id, songId = song.id, number = 1, priority = 0)))
     }
 

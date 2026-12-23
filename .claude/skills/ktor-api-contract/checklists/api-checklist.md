@@ -37,6 +37,16 @@
 - [ ] A `502` whose artefact survived names it in `details`
 - [ ] Times/limits the UI must show travel in `details` (and `Retry-After`)
 
+## Screens and intents
+
+- [ ] Each screen's request list is written down; opening it costs one read (`?include=`), included parts are per entity and carry their own `nextCursor`
+- [ ] No client paging to compute a sum/count/age rule; period boundaries use the tenant timezone on the server; a list filter exists for "rows of this object"
+- [ ] A multi-row user intent is one command/batch route (state the max N), all-or-nothing, per-item `expectedVersion`, validated against current state, with an atomicity test and a tenant pair
+- [ ] Every mutation answers with the same view as `GET` (one builder shared with the list, parity test); rows that can be mutated carry their `version`
+- [ ] Every button on the screen has a server `actions` entry; no permission re-derived on the client
+- [ ] When replacing a composite endpoint, every field of the old answer is accounted for
+- [ ] E2E tests send real DTO bodies and assert exact statuses
+
 ## Pagination
 
 - [ ] Every list returns `PageDto` with `nextCursor` — never a bare list; no `total`; streams (zip, SSE) are the named exceptions

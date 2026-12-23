@@ -108,6 +108,9 @@ on iOS Safari. Dev-server config for all three →
   (`wasm-opt`) is the first thing OOM-killed: run the gate without it and record that the
   bundle was not measured —
   [`kotlin-project-layout` → constrained-gate](../../kotlin-project-layout/references/constrained-gate.md).
+- `wasm-opt` is also the longest task of a release: it is not cacheable by default, so a release job
+  repeats it. Switch caching on:
+  [`gradle-release-system` → CI hardening](../../gradle-release-system/references/ci-hardening.md).
 
 ## Test gotchas
 
