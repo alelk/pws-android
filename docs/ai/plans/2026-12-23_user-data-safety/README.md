@@ -212,9 +212,9 @@ related: [ findings.md, ../../../../../pws-core/docs/ai/plans/2026-12-22_domain-
 | 17.3 | Телеметрия без сообщений исключений | android | sonnet | done |
 | 17.4 | Повреждённые файлы: настройки не роняют приложение, старую базу не удаляет система | android | haiku | done |
 | **18** | **[Чистки](step-18-cleanup.md)** | | | |
-| 18.1 | Мёртвый код (★ В6) и остатки (★ В7) | android | haiku | todo |
-| 18.2 | Предел строки как в ядре, затем автоформат: content-delivery → db-android → app-compose, по коммиту на модуль | android | haiku | todo |
-| 18.3 | Документы по факту + тест, который не даёт `AGENTS.md` устареть | android | sonnet | todo |
+| 18.1 | Мёртвый код (★ В6) и остатки (★ В7) | android | haiku | done |
+| 18.2 | Предел строки как в ядре, затем автоформат: content-delivery → db-android → app-compose, по коммиту на модуль | android | haiku | done |
+| 18.3 | Документы по факту + тест, который не даёт `AGENTS.md` устареть | android | sonnet | done |
 | **19** | **[Бэкап: чтение, полнота, остаток](step-19-backup.md)** | | | |
 | 19.1 | Замки L2, L3, L4, поля для 3.8.1 | core | opus | todo |
 | 19.2 | Терпимое чтение | core | sonnet | todo |

@@ -54,7 +54,7 @@ glue.
 [`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost (restore from the
 old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. Step 17 is urgent: it should ship in 3.8.2.
 
-**Current priority:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
+**Previous plan:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
 (lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
 review results: [`R1…R29` table](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md) §8).
 **Steps 10–16 are done and merged into `next`** (PR #110, released as 3.8.2-rc.1 on pws-core 4.0.0-rc.1). Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
@@ -74,7 +74,7 @@ Other plans in [`docs/ai/plans/`](docs/ai/plans/):
 
 Из прежнего плана библиотеки сборников (файла в репозитории нет) не сделаны T-001/T-002 (команды экспорта в pws-v2x-library-manager) и T-019/T-021.
 
-When the user references "current plan" without a name, default to the domain refactoring plan.
+When the user references "current plan" without a name, default to the user data safety plan.
 
 ### Don't waste tokens on
 
