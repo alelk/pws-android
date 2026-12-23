@@ -15,7 +15,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.onDownload
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
@@ -37,60 +36,59 @@ class InstallBookUseCaseImpl(
   private val telemetry: Telemetry = NoOpTelemetry,
 ) : InstallBookUseCase {
 
-  override fun invoke(entry: BookCatalogEntry): Flow<DownloadState> =
-    channelFlow {
-      val tmpFile = File(context.cacheDir, "books/${entry.bookId}.book.yaml.gz.enc.tmp")
-      tmpFile.parentFile?.mkdirs()
-      // Tracks which step failed, so a non-fatal says download vs checksum vs decode vs import
-      // without ever carrying the bundle content itself.
-      var stage = STAGE_DOWNLOAD
-      try {
-        catchingFailure {
-          send(DownloadState.Downloading(0L, entry.fileSizeBytes))
+  override fun invoke(entry: BookCatalogEntry): Flow<DownloadState> = channelFlow {
+    val tmpFile = File(context.cacheDir, "books/${entry.bookId}.book.yaml.gz.enc.tmp")
+    tmpFile.parentFile?.mkdirs()
+    // Tracks which step failed, so a non-fatal says download vs checksum vs decode vs import
+    // without ever carrying the bundle content itself.
+    var stage = STAGE_DOWNLOAD
+    try {
+      catchingFailure {
+        send(DownloadState.Downloading(0L, entry.fileSizeBytes))
 
-          val bytes = httpClient.prepareGet(entry.downloadUrl) {
-            onDownload { downloaded, total ->
-              val totalBytes = total ?: entry.fileSizeBytes
-              send(DownloadState.Downloading(downloaded, totalBytes))
-            }
-          }.execute { response ->
-            response.bodyAsChannel().readRemaining().readByteArray()
+        val bytes = httpClient.prepareGet(entry.downloadUrl) {
+          onDownload { downloaded, total ->
+            val totalBytes = total ?: entry.fileSizeBytes
+            send(DownloadState.Downloading(downloaded, totalBytes))
           }
-
-          tmpFile.writeBytes(bytes)
-          stage = STAGE_VERIFY
-          verifyChecksum(bytes, entry.checksum)
-
-          stage = STAGE_DECODE
-          val key = BundleCrypto.keyFromHex(keyProvider.keyHex())
-          val bundle = BundleSerializer.decodeBookGzipEncrypted(bytes, key)
-          stage = STAGE_IMPORT
-          importer.import(bundle)
-          send(DownloadState.Done)
-        }.onFailure { e ->
-          // A cancellation never gets here (catchingFailure rethrows it): a cancelled install is not a failure (DR27).
-          Timber.e(e, "Install failed for ${entry.bookId}")
-          telemetry.recordError(
-            e,
-            "book_install_failed",
-            mapOf(TelemetryAttr.BOOK_ID to entry.bookId.toString(), TelemetryAttr.STAGE to stage),
-          )
-          send(DownloadState.Error(e.message ?: "Unknown error"))
+        }.execute { response ->
+          response.bodyAsChannel().readRemaining().readByteArray()
         }
-      } finally {
-        tmpFile.delete()
+
+        tmpFile.writeBytes(bytes)
+        stage = STAGE_VERIFY
+        verifyChecksum(bytes, entry.checksum)
+
+        stage = STAGE_DECODE
+        val key = BundleCrypto.keyFromHex(keyProvider.keyHex())
+        val bundle = BundleSerializer.decodeBookGzipEncrypted(bytes, key)
+        stage = STAGE_IMPORT
+        importer.import(bundle)
+        send(DownloadState.Done)
+      }.onFailure { e ->
+        // A cancellation never gets here (catchingFailure rethrows it): a cancelled install is not a failure (DR27).
+        Timber.e(e, "Install failed for ${entry.bookId}")
+        telemetry.recordError(
+          e,
+          "book_install_failed",
+          mapOf(TelemetryAttr.BOOK_ID to entry.bookId.toString(), TelemetryAttr.STAGE to stage),
+        )
+        send(DownloadState.Error(e.message ?: "Unknown error"))
       }
-    }.catch { e ->
-      // Safety net for what escapes the steps above (setup outside them); a cancellation is never reported (DR6, DR27).
-      if (e is CancellationException) throw e
-      Timber.e(e, "Unexpected error during install of ${entry.bookId}")
-      telemetry.recordError(
-        e,
-        "book_install_unexpected_error",
-        mapOf(TelemetryAttr.BOOK_ID to entry.bookId.toString()),
-      )
-      emit(DownloadState.Error(e.message ?: "Unknown error"))
-    }.flowOn(Dispatchers.IO)
+    } finally {
+      tmpFile.delete()
+    }
+  }.catch { e ->
+    // Safety net for what escapes the steps above (setup outside them); a cancellation is never reported (DR6, DR27).
+    if (e is CancellationException) throw e
+    Timber.e(e, "Unexpected error during install of ${entry.bookId}")
+    telemetry.recordError(
+      e,
+      "book_install_unexpected_error",
+      mapOf(TelemetryAttr.BOOK_ID to entry.bookId.toString()),
+    )
+    emit(DownloadState.Error(e.message ?: "Unknown error"))
+  }.flowOn(Dispatchers.IO)
 
   private companion object {
     const val STAGE_DOWNLOAD = "download"

@@ -9,13 +9,11 @@ private const val KEY_PREFERRED_SOURCE = "preferred_catalog_source_url"
  *
  * Instantiate with a dedicated preferences file: `"pws_catalog_source"`.
  */
-class SharedPrefsPreferredCatalogSourceStore(
-    private val prefs: SharedPreferences,
-) : PreferredCatalogSourceStore {
+class SharedPrefsPreferredCatalogSourceStore(private val prefs: SharedPreferences) : PreferredCatalogSourceStore {
 
-    override fun get(): String? = prefs.getString(KEY_PREFERRED_SOURCE, null)
+  override fun get(): String? = prefs.getString(KEY_PREFERRED_SOURCE, null)
 
-    override fun set(catalogUrl: String) {
-        prefs.edit().putString(KEY_PREFERRED_SOURCE, catalogUrl).apply()
-    }
+  override fun set(catalogUrl: String) {
+    prefs.edit().putString(KEY_PREFERRED_SOURCE, catalogUrl).apply()
+  }
 }

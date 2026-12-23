@@ -1,8 +1,5 @@
 <?xml version="1.0" ?>
 <SmellBaseline>
   <ManuallySuppressedIssues/>
-  <CurrentIssues>
-    <ID>MaxLineLength:BookImporterImplTest.kt$BookImporterImplTest$Arb.bookBundle(book = Arb.portableBook(id = Arb.constant(book2Id)), songs = Arb.constant(listOf(song2)), songReferences = Arb.constant(listOf(ref))).next(rs)</ID>
-    <ID>MaxLineLength:BookImporterImplTest.kt$BookImporterImplTest$Arb.bookBundle(book = Arb.portableBook(id = Arb.constant(bookId)), songs = Arb.constant(listOf(song1)), songReferences = Arb.constant(listOf(ref))).next(rs)</ID>
-  </CurrentIssues>
+  <CurrentIssues/>
 </SmellBaseline>

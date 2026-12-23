@@ -8,12 +8,12 @@ package io.github.alelk.pws.contentdelivery.catalog
  * treats the situation as a first launch and re-races all sources.
  */
 interface PreferredCatalogSourceStore {
-    fun get(): String?
-    fun set(catalogUrl: String)
+  fun get(): String?
+  fun set(catalogUrl: String)
 
-    /** In-memory no-op used by tests and as a safe default. */
-    object NoOp : PreferredCatalogSourceStore {
-        override fun get(): String? = null
-        override fun set(catalogUrl: String) = Unit
-    }
+  /** In-memory no-op used by tests and as a safe default. */
+  object NoOp : PreferredCatalogSourceStore {
+    override fun get(): String? = null
+    override fun set(catalogUrl: String) = Unit
+  }
 }

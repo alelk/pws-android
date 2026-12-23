@@ -28,75 +28,70 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
-fun contentDeliveryModule(
-    catalogUrls: List<String>,
-    bundleVariant: String,
-    keyProvider: ContentKeyProvider,
-) = module {
-
-    single {
-        HttpClient(CIO) {
-            install(HttpRedirect)
-            install(HttpTimeout) {
-                connectTimeoutMillis = 15_000
-                requestTimeoutMillis = 120_000
-            }
-        }
+fun contentDeliveryModule(catalogUrls: List<String>, bundleVariant: String, keyProvider: ContentKeyProvider) = module {
+  single {
+    HttpClient(CIO) {
+      install(HttpRedirect)
+      install(HttpTimeout) {
+        connectTimeoutMillis = 15_000
+        requestTimeoutMillis = 120_000
+      }
     }
+  }
 
-    single {
-        val sources = catalogUrls.mapIndexed { index, url ->
-            ContentSource(name = "source-$index", catalogUrl = url, priority = index)
-        }
-        val prefs = androidContext().getSharedPreferences("pws_catalog_source", Context.MODE_PRIVATE)
-        MultiSourceBookCatalogRepository(
-            sources = sources,
-            bundleVariant = bundleVariant,
-            httpClient = get<HttpClient>(),
-            preferredSourceStore = SharedPrefsPreferredCatalogSourceStore(prefs),
-        )
-    } bind BookCatalogRepository::class
-
-    single { ImportBookBundleUseCase(get<BookContentWriter>(), get<kotlin.time.Clock>()) }
-
-    single { BookImporterImpl(get<ImportBookBundleUseCase>()) }
-
-    single {
-        ImportBundleFromFileUseCase(
-            context = androidContext(),
-            importer = get<BookImporterImpl>(),
-            keyProvider = keyProvider,
-            telemetry = telemetry(),
-        )
+  single {
+    val sources = catalogUrls.mapIndexed { index, url ->
+      ContentSource(name = "source-$index", catalogUrl = url, priority = index)
     }
+    val prefs = androidContext().getSharedPreferences("pws_catalog_source", Context.MODE_PRIVATE)
+    MultiSourceBookCatalogRepository(
+      sources = sources,
+      bundleVariant = bundleVariant,
+      httpClient = get<HttpClient>(),
+      preferredSourceStore = SharedPrefsPreferredCatalogSourceStore(prefs),
+    )
+  } bind BookCatalogRepository::class
 
-    single {
-        SeedBooksFromAssetsUseCase(
-            context = androidContext(),
-            installedBooks = get<InstalledBookReadRepository>(),
-            importer = get<BookImporterImpl>(),
-            keyProvider = keyProvider,
-            telemetry = telemetry(),
-        )
-    }
+  single { ImportBookBundleUseCase(get<BookContentWriter>(), get<kotlin.time.Clock>()) }
 
-    single {
-        InstallBookUseCaseImpl(
-            context = androidContext(),
-            importer = get<BookImporterImpl>(),
-            keyProvider = keyProvider,
-            httpClient = get<HttpClient>(),
-            telemetry = telemetry(),
-        )
-    } bind InstallBookUseCase::class
+  single { BookImporterImpl(get<ImportBookBundleUseCase>()) }
 
-    single {
-        UpdateInstalledBookUseCaseImpl(get<InstallBookUseCase>())
-    } bind UpdateInstalledBookUseCase::class
+  single {
+    ImportBundleFromFileUseCase(
+      context = androidContext(),
+      importer = get<BookImporterImpl>(),
+      keyProvider = keyProvider,
+      telemetry = telemetry(),
+    )
+  }
 
-    single {
-        UninstallBookUseCaseImpl(get<BookContentWriter>())
-    } bind UninstallBookUseCase::class
+  single {
+    SeedBooksFromAssetsUseCase(
+      context = androidContext(),
+      installedBooks = get<InstalledBookReadRepository>(),
+      importer = get<BookImporterImpl>(),
+      keyProvider = keyProvider,
+      telemetry = telemetry(),
+    )
+  }
+
+  single {
+    InstallBookUseCaseImpl(
+      context = androidContext(),
+      importer = get<BookImporterImpl>(),
+      keyProvider = keyProvider,
+      httpClient = get<HttpClient>(),
+      telemetry = telemetry(),
+    )
+  } bind InstallBookUseCase::class
+
+  single {
+    UpdateInstalledBookUseCaseImpl(get<InstallBookUseCase>())
+  } bind UpdateInstalledBookUseCase::class
+
+  single {
+    UninstallBookUseCaseImpl(get<BookContentWriter>())
+  } bind UninstallBookUseCase::class
 }
 
 /**
