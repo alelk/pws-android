@@ -219,7 +219,7 @@ related: [ findings.md, ../../../../../pws-core/docs/ai/plans/2026-12-22_domain-
 | 19.1 | Замки L2, L3, L4, поля для 3.8.1 | core | opus | done |
 | 19.2 | Терпимое чтение | core | sonnet | done |
 | 19.3 | Деление, слияние и `KeepExisting` — в ядре | core | opus | done |
-| 19.4 | Экспорт: год, выключенные сборники, встроенные теги (★ В4) | core | sonnet | todo |
+| 19.4 | Экспорт: год, выключенные сборники, встроенные теги (★ В4) | core | sonnet | done |
 | 19.5 | Android: экспорт с остатком, честный ручной импорт, событие телеметрии | оба | sonnet | todo |
 | 19.6 | `restoreAnyVersion` (★ В5) — в **следующем** выпуске | android | haiku | todo |
 | **20** | **[Ключ и открытие базы](step-20-key-and-opening.md)** | | | |
