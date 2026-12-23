@@ -1,0 +1,8 @@
+# Autoformat only (ktlintFormat), no change of behaviour. GitHub reads this file by itself; locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# style(content-delivery): ktlintFormat
+c9b7d5d148a723146699bcf155924dc6d4effc62
+# style(db-android): ktlintFormat
+f9421601a20e4ee7aa41b69f714f9b86db19c35a
+# style(app-compose): ktlintFormat
+656d0615a01dd38ea16b48b4c284f53f4698298c
