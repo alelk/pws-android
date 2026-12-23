@@ -23,7 +23,7 @@ internal data class DatabaseFileState(val userVersion: Int, val objectCount: Int
 internal fun discardHalfCreatedDatabase(
   dbFile: File,
   passphrase: ByteArray,
-  readState: (File, ByteArray) -> DatabaseFileState? = ::readDatabaseFileState
+  readState: (File, ByteArray) -> DatabaseFileState? = ::readDatabaseFileState,
 ): Boolean {
   if (!dbFile.isFile || dbFile.length() == 0L) return false
   val state = readState(dbFile, passphrase) ?: return false
@@ -35,17 +35,16 @@ internal fun discardHalfCreatedDatabase(
   return deleteDatabaseFiles(dbFile)
 }
 
-private fun readDatabaseFileState(dbFile: File, passphrase: ByteArray): DatabaseFileState? =
-  runCatching {
-    // Opened read-write on purpose: a half-created file usually has a hot journal, and rolling it
-    // back — which is what tells us the real state — needs write access.
-    SQLCipherDatabase.openDatabase(dbFile.absolutePath, passphrase, null, SQLCipherDatabase.OPEN_READWRITE, null).use { db ->
-      val objectCount =
-        db.rawQuery("SELECT count(*) FROM sqlite_master WHERE name != 'android_metadata'", null)
-          .use { if (it.moveToFirst()) it.getInt(0) else 0 }
-      DatabaseFileState(userVersion = db.version, objectCount = objectCount)
-    }
-  }.onFailure { e -> Timber.e(e, "cannot read state of database $dbFile: ${e.message}") }.getOrNull()
+private fun readDatabaseFileState(dbFile: File, passphrase: ByteArray): DatabaseFileState? = runCatching {
+  // Opened read-write on purpose: a half-created file usually has a hot journal, and rolling it
+  // back — which is what tells us the real state — needs write access.
+  SQLCipherDatabase.openDatabase(dbFile.absolutePath, passphrase, null, SQLCipherDatabase.OPEN_READWRITE, null).use { db ->
+    val objectCount =
+      db.rawQuery("SELECT count(*) FROM sqlite_master WHERE name != 'android_metadata'", null)
+        .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    DatabaseFileState(userVersion = db.version, objectCount = objectCount)
+  }
+}.onFailure { e -> Timber.e(e, "cannot read state of database $dbFile: ${e.message}") }.getOrNull()
 
 /** Removes the database with its journal/WAL side files (mirrors `SQLiteDatabase.deleteDatabase`). */
 private fun deleteDatabaseFiles(dbFile: File): Boolean {

@@ -31,7 +31,7 @@ internal interface MigrationDbSource : Closeable {
     groupBy: String?,
     having: String?,
     orderBy: String?,
-    limit: String?
+    limit: String?,
   ): Cursor
 }
 
@@ -40,8 +40,15 @@ internal class AndroidSQLiteDbSource(private val db: AndroidSQLiteDatabase) : Mi
   override val version: Int get() = db.version
   override val path: String get() = db.path ?: ""
   override fun query(
-    distinct: Boolean, table: String, columns: Array<String>, selection: String?,
-    selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?
+    distinct: Boolean,
+    table: String,
+    columns: Array<String>,
+    selection: String?,
+    selectionArgs: Array<String>?,
+    groupBy: String?,
+    having: String?,
+    orderBy: String?,
+    limit: String?,
   ): Cursor = db.query(distinct, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit)
 
   override fun close() = db.close()
@@ -52,8 +59,15 @@ internal class SqlCipherDbSource(private val db: SQLCipherDatabase) : MigrationD
   override val version: Int get() = db.version
   override val path: String get() = db.path ?: ""
   override fun query(
-    distinct: Boolean, table: String, columns: Array<String>, selection: String?,
-    selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?
+    distinct: Boolean,
+    table: String,
+    columns: Array<String>,
+    selection: String?,
+    selectionArgs: Array<String>?,
+    groupBy: String?,
+    having: String?,
+    orderBy: String?,
+    limit: String?,
   ): Cursor = db.query(distinct, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit)
 
   override fun close() = db.close()

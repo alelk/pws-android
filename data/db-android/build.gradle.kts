@@ -14,8 +14,7 @@ plugins {
 val localProps = Properties().also { props ->
   rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
 }
-fun localOrEnv(propKey: String, envKey: String): String? =
-  localProps.getProperty(propKey) ?: System.getenv(envKey)
+fun localOrEnv(propKey: String, envKey: String): String? = localProps.getProperty(propKey) ?: System.getenv(envKey)
 
 // Public debug key — safe to embed in source.
 // Generated once for the debug dataset; corresponds to -debug*.dbz.enc files.

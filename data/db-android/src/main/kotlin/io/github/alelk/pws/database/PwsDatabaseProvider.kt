@@ -38,15 +38,12 @@ object PwsDatabaseProvider {
    *
    * @return one outcome per legacy file found (empty when there is nothing to migrate).
    */
-  suspend fun runLegacyMigration(
-    context: Context,
-    database: PwsDatabase,
-    countAttempt: Boolean = true,
-  ): List<LegacyMigrationOutcome> = legacyMigrationMutex.withLock {
-    if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
-    val passphrase = if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0)
-    migrateDataFromPrevDatabase(context, database, passphrase, countAttempt)
-  }
+  suspend fun runLegacyMigration(context: Context, database: PwsDatabase, countAttempt: Boolean = true): List<LegacyMigrationOutcome> =
+    legacyMigrationMutex.withLock {
+      if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
+      val passphrase = if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0)
+      migrateDataFromPrevDatabase(context, database, passphrase, countAttempt)
+    }
 
   /**
    * True while a legacy database file is still waiting (e.g. a previous run could not match
