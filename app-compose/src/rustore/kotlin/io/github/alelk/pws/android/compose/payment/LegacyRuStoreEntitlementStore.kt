@@ -62,10 +62,7 @@ sealed interface LegacyEntitlementSnapshot {
  * it. They are used only when purchases are enabled (`PremiumSales`); in `PremiumComingSoon` nothing
  * calls them (invariant I8).
  */
-class LegacyRuStoreEntitlementStore internal constructor(
-  private val dataStore: DataStore<Preferences>,
-  private val telemetry: Telemetry = NoOpTelemetry,
-) {
+class LegacyRuStoreEntitlementStore internal constructor(private val dataStore: DataStore<Preferences>, private val telemetry: Telemetry = NoOpTelemetry) {
   constructor(context: Context, telemetry: Telemetry = NoOpTelemetry) :
     this(context.applicationContext.legacyRuStorePreferences, telemetry)
 
@@ -114,11 +111,10 @@ class LegacyRuStoreEntitlementStore internal constructor(
     return changed
   }
 
-  private fun parseSubscriptionUntil(raw: String): LocalDate? =
-    runCatching { LocalDate.parse(raw.trim()) }
-      .onFailure { e ->
-        // The value itself is not reported: only the fact that it did not parse.
-        telemetry.recordError(IllegalArgumentException("unparseable subscription date", e), "entitlement_bad_subscription_date")
-      }
-      .getOrNull()
+  private fun parseSubscriptionUntil(raw: String): LocalDate? = runCatching { LocalDate.parse(raw.trim()) }
+    .onFailure { e ->
+      // The value itself is not reported: only the fact that it did not parse.
+      telemetry.recordError(IllegalArgumentException("unparseable subscription date", e), "entitlement_bad_subscription_date")
+    }
+    .getOrNull()
 }

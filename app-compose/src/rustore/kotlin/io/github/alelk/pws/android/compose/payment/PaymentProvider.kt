@@ -18,13 +18,7 @@ object ProductIds {
 enum class PaymentProductType { NON_CONSUMABLE, SUBSCRIPTION }
 
 /** A purchasable product, decoupled from any store SDK type. */
-data class PaymentProduct(
-  val id: String,
-  val title: String,
-  val description: String?,
-  val priceLabel: String,
-  val type: PaymentProductType,
-)
+data class PaymentProduct(val id: String, val title: String, val description: String?, val priceLabel: String, val type: PaymentProductType)
 
 /** An owned purchase, decoupled from any store SDK type. */
 data class ActivePurchase(

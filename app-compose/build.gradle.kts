@@ -23,8 +23,7 @@ val catalogCloudflare = "https://pws-catalog.pages.dev/v$catalogMajor"
 val catalogYandex = "https://pws-catalog.storage.yandexcloud.net/v$catalogMajor"
 
 // Catalog mirrors for a bundle variant (release|debug), in fallback order.
-fun catalogUrlsFor(variant: String): List<String> =
-  listOf(catalogGhPages, catalogCloudflare, catalogYandex).map { "$it/books-catalog-$variant.json" }
+fun catalogUrlsFor(variant: String): List<String> = listOf(catalogGhPages, catalogCloudflare, catalogYandex).map { "$it/books-catalog-$variant.json" }
 
 fun catalogUrl(variant: String) = catalogUrlsFor(variant).joinToString(",")
 
@@ -50,7 +49,7 @@ val appMetricaApiKey: String =
 if (appMetricaApiKey.isBlank()) {
   logger.lifecycle(
     "AppMetrica: no API key (env APPMETRICA_API_KEY / local.properties appmetrica.apiKey) — " +
-      "this build ships WITHOUT telemetry (NoOpTelemetry). See docs/monitoring.md."
+      "this build ships WITHOUT telemetry (NoOpTelemetry). See docs/monitoring.md.",
   )
 }
 
@@ -64,7 +63,7 @@ val rustorePurchasesEnabled: Boolean =
   (project.findProperty("pws.rustore.purchasesEnabled") as String?)?.toBoolean() ?: false
 logger.lifecycle(
   "RuStore purchases: ${if (rustorePurchasesEnabled) "ENABLED (PremiumSales)" else "disabled (PremiumComingSoon)"}" +
-    " — Gradle property pws.rustore.purchasesEnabled"
+    " — Gradle property pws.rustore.purchasesEnabled",
 )
 
 // Books preloaded straight into the APK for specific flavors. For each listed flavor the
@@ -88,7 +87,7 @@ val seedBooksByFlavor: Map<String, List<String>> =
       "PV800",
       "YunostIisusu",
       "DerjisHrista",
-      "PesnHvaly"
+      "PesnHvaly",
     ),
   )
 

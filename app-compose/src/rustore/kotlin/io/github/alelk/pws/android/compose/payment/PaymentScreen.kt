@@ -48,10 +48,7 @@ private val purchaseDateFormat get() = SimpleDateFormat("dd.MM.yyyy", Locale.get
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PaymentScreen(
-  controller: PaymentController,
-  onNavigateBack: () -> Unit,
-) {
+fun PaymentScreen(controller: PaymentController, onNavigateBack: () -> Unit) {
   val uiState by controller.uiState.collectAsState()
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -85,12 +82,7 @@ fun PaymentScreen(
 }
 
 @Composable
-private fun PaymentScreenContent(
-  modifier: Modifier = Modifier,
-  uiState: PaymentUiState,
-  onPurchaseClick: (String) -> Unit,
-  onAuthorizeClick: () -> Unit,
-) {
+private fun PaymentScreenContent(modifier: Modifier = Modifier, uiState: PaymentUiState, onPurchaseClick: (String) -> Unit, onAuthorizeClick: () -> Unit) {
   Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
