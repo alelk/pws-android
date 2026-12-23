@@ -1,5 +1,14 @@
 # PWS Android
 
+## [3.8.2-rc.1](https://github.com/alelk/pws-android/compare/v3.8.1...v3.8.2-rc.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **adapters:** propagate coroutine cancellation, no error report on cancelled install (step 11.2) ([3cd32ed](https://github.com/alelk/pws-android/commit/3cd32ed9ba12708cce696503539461c7101f00a9))
+* **backup:** keep the pending restore file when the restore was refused (step 16.2, R16A-1) ([0d0ecd8](https://github.com/alelk/pws-android/commit/0d0ecd835a08881ee32f2ea8b16c1fb9ee52f9bc))
+* update pws-core version ([6716b0a](https://github.com/alelk/pws-android/commit/6716b0adefe4271b57d9b4488db4253f08ea2e32))
+
 ## [3.8.1](https://github.com/alelk/pws-android/compare/v3.8.0...v3.8.1) (2026-11-02)
 
 
