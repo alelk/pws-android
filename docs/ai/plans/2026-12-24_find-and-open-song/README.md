@@ -280,7 +280,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 |------|----------|------|--------|--------|
 | 24.0 | Прототип, `SearchQualityReport`, скрипты gate, документы — сделано вместе с планом | оба | — | done |
 | **24** | **[Выдача](step-24-results.md)** | | | |
-| 24.1 | Замки L2–L8 | core | opus | todo |
+| 24.1 | Замки L2–L8 | core | opus | done |
 | 24.2 | Кандидаты, порядок, предел в песнях, сборники, `bookId` (DF1–DF4, DF8, DF10–DF12) | core | opus | todo |
 | 24.3 | Формы слов и «без одного слова» (DF5, DF6) | core | sonnet | todo |
 | 24.4 | Словарь индекса и опечатки (DF7) | core | opus | todo |
