@@ -1,6 +1,6 @@
 # Оптимизация приложения: R8 shrinking/obfuscation, размер DEX и APK
 
-> **Статус:** ГОТОВ К РЕАЛИЗАЦИИ — 2026-09-10
+> **Статус:** ВЫПОЛНЕН — PR #98, вышло в 3.7.1 (план от 2026-09-10)
 > **Ветка:** next (работать в отдельной ветке `feat/r8-optimization`)
 > **Повод:** Google Play Console → App Bundle Explorer → «App optimization: **Low**»,
 > Optimization 18% · Obfuscation 18% · Shrinking 19% · **Total uncompressed DEX size 36.8 MB**.

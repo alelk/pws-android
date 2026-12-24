@@ -10,8 +10,11 @@ Phase 1 covers only local execution for `ru` APK:
 - app launches and shows home content
 - basic search returns non-empty result set
 
-Configured APK path:
-`/Users/alexelkin/Projects/software-development/pws-android/output/pws-app-release-2.3.1-ru.apk`
+> **Run on an emulator, not on your own phone.** When `adb install -r` fails (another signature, a lower version), `run-compose.sh`
+> uninstalls the app **together with its data**.
+
+`run-local.sh` is the old smoke run: without `--apk` it takes the 2.3.1 APK named in `e2e/config/local-apk.env`. For the current app
+use `run-compose.sh` with `--apk` (below).
 
 ## Files
 
@@ -97,7 +100,7 @@ Search query `"1"` is used because it is numeric and guaranteed to return result
 | `05-history-after-open.yaml`      | diagnostic   | history recorded after opening song (run separately while stabilizing) |
 | `06-tags-create-assign.yaml`      | mutation     | create tag → assign to song                                            |
 | `07-song-edit-title.yaml`         | mutation     | edit song title → verify                                               |
-| `08-navigation-tabs.yaml`         | smoke        | all 6 nav tabs open without error                                      |
+| `08-navigation-tabs.yaml`         | smoke        | all 4 nav tabs open without error                                      |
 | `09-books-to-song.yaml`           | smoke        | Books → book song list → open song                                     |
 | `10-settings-open.yaml`           | smoke        | settings icon → open → back                                            |
 | `11-home-number-search.yaml`      | smoke        | home number-search modal → suggestion → song                           |
