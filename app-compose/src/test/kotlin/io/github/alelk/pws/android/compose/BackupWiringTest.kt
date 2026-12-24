@@ -5,6 +5,7 @@ package io.github.alelk.pws.android.compose
 import android.content.Context
 import android.content.ContextWrapper
 import io.github.alelk.pws.android.compose.architecture.scanFiles
+import io.github.alelk.pws.android.compose.di.CommitDurability
 import io.github.alelk.pws.android.compose.di.databaseModule
 import io.github.alelk.pws.android.compose.di.startupModule
 import io.github.alelk.pws.database.DatabaseOpening
@@ -34,9 +35,11 @@ import io.github.alelk.pws.domain.song.command.CreateSongCommand
 import io.github.alelk.pws.domain.song.lyric.Lyric
 import io.github.alelk.pws.domain.song.lyric.Verse
 import io.github.alelk.pws.domain.songnumber.model.SongNumberLink
+import io.github.alelk.pws.domain.songnumber.repository.SongNumberReadRepository
 import io.github.alelk.pws.domain.tag.command.CreateTagCommand
 import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
+import io.github.alelk.pws.portable.BackupService
 import io.github.alelk.pws.portable.backup.BackupSettingsPort
 import io.github.alelk.pws.portable.backup.ExportBackupUseCase
 import io.github.alelk.pws.portable.backup.RestoreBackupUseCase
@@ -116,6 +119,41 @@ class BackupWiringTest :
       phone.manager.exportBackup("t").records().let {
         it shouldNotContain "favorite Book-1/3"
         it shouldContainAll REST_OF_BOOK_2.records()
+      }
+    }
+
+    // R23A-2, R23B-3: one of them must not swallow the other in the copy.
+    test("a built-in tag of the phone and a waiting tag of the user with the same name are both in the exported copy") {
+      val phone = installedApp()
+      phone.install(BOOK_1)
+      phone.tagFromTheBook("Mine", BOOK_1 no 4)
+      phone.pending.accept(REST_OF_BOOK_2.toBytes())
+      phone.launch()
+
+      val copy = BackupService().run { readFromString(writeAsString(phone.manager.exportBackup("t"))) }
+
+      copy.tags.orEmpty().filter { it.name == "Mine" }.map { it.predefined to it.songs } shouldBe
+        listOf(true to setOf(BOOK_1 no 4), false to setOf(BOOK_2 no 7))
+    }
+
+    // R23B-1: the numbers are the ones of the catalogue; R23A-12: the commit is on the disk before the file gives its records up.
+    test("the installed book has not got a song yet: its favorite waits and comes with it; each pass forces its commit to the disk") {
+      val phone = installedApp()
+      phone.install(BOOK_1, songs = 1..2)
+      phone.pending.accept(PART_OF_BOOK_1.toBytes())
+      phone.launch()
+      assertSoftly {
+        phone.pendingFile.backup()?.favorites shouldBe listOf(BOOK_1 no 3)
+        phone.manager.exportDatabase("t").favorites shouldBe listOf(BOOK_1 no 1)
+        phone.durable shouldBe 1
+      }
+
+      phone.addSongs(BOOK_1, 3..SONGS_IN_BOOK)
+      phone.launch()
+      assertSoftly {
+        phone.manager.exportDatabase("t").favorites?.toSet() shouldBe setOf(BOOK_1 no 1, BOOK_1 no 3)
+        phone.pendingFile.exists() shouldBe false
+        phone.durable shouldBe 2
       }
     }
 
@@ -223,6 +261,8 @@ private class InstalledApp(private val dir: File) {
         single<Telemetry> { NoOpTelemetry }
         single<BookReadRepository> { catalog.books }
         single<InstalledBookObserveRepository> { installed }
+        single<SongNumberReadRepository> { catalog.numbers }
+        single { CommitDurability { durable++ } }
         single { ExportBackupUseCase(favorites, catalog.songs, tags, songTags, catalog.statistics, history, settings, tx, TestClock()) }
         single {
           RestoreBackupUseCase(
@@ -232,6 +272,10 @@ private class InstalledApp(private val dir: File) {
       },
     )
   }.koin
+
+  /** How many times the commits have been forced to the disk. */
+  var durable = 0
+    private set
 
   val pendingFile = File(dir, "pending_user_restore.yaml")
 
@@ -289,16 +333,17 @@ private class InstalledApp(private val dir: File) {
     pending.apply()
   }
 
-  /** A book with songs number 1-7. */
-  suspend fun install(book: BookId) {
+  suspend fun install(book: BookId, songs: IntRange = 1..SONGS_IN_BOOK) {
     val name = NonEmptyString(book.toString())
     catalog.books.create(CreateBookCommand(book, locales = listOf(Locale.RU), name = name, displayShortName = name, displayName = name))
-    (1..SONGS_IN_BOOK).forEach { number ->
-      val id = songId(book, number)
-      catalog.songs.create(CreateSongCommand(id, Locale.RU, NonEmptyString("Song $number"), Lyric(Verse(setOf(1), "text"))))
-      catalog.numbers.create(book, SongNumberLink(id, number))
-    }
+    addSongs(book, songs)
     installed.upsert(InstalledBook(book, BookInstallSource.DOWNLOADED, Instant.fromEpochMilliseconds(0), Version(1, 0)))
+  }
+
+  suspend fun addSongs(book: BookId, songs: IntRange) = songs.forEach { number ->
+    val id = songId(book, number)
+    catalog.songs.create(CreateSongCommand(id, Locale.RU, NonEmptyString("Song $number"), Lyric(Verse(setOf(1), "text"))))
+    catalog.numbers.create(book, SongNumberLink(id, number))
   }
 
   suspend fun tagFromTheBook(name: String, song: SongNumber) {

@@ -18,11 +18,16 @@ import kotlin.time.Duration.Companion.seconds
 class PwsBackupAgent : BackupAgent() {
 
   override fun onBackup(oldState: ParcelFileDescriptor, data: BackupDataOutput, newState: ParcelFileDescriptor) {
-    // Key/value backup runs the app's Application (and so Koin) normally. Nothing written - without Koin, without the database
-    // or without a record of the user - means that the transport keeps the previous backup data of this key.
+    // Key/value backup runs the app's Application (and so Koin) normally. Nothing written - without Koin, without the database,
+    // without a record of the user or without all of what waits - means that the transport keeps the previous backup data of this key.
     val koin = GlobalContext.getOrNull() ?: return
     val bytes = runBlocking {
-      koin.get<DatabaseStartup>().copyForCloud { koin.get<BackupManager>().exportBackup(source = "android-backup") }
+      koin.get<DatabaseStartup>().copyForCloud { onIncomplete ->
+        koin.get<BackupManager>().exportBackup(source = "android-backup") {
+          koin.get<Telemetry>().recordError(IllegalStateException("the export is not whole"), "cloud_copy_not_sent")
+          onIncomplete()
+        }
+      }
     } ?: return
     data.writeEntityHeader(KEY, bytes.size)
     data.writeEntityData(bytes, bytes.size)
@@ -47,9 +52,14 @@ class PwsBackupAgent : BackupAgent() {
   private fun folderOnly(telemetry: Telemetry) = PendingRestore(
     dir = applicationContext.filesDir,
     versionCode = BuildConfig.VERSION_CODE,
-    installedBooks = { emptySet() },
-    exportOwn = { Backup() },
-    restore = { _, _ -> error("no database while a copy is being accepted") },
+    database = PendingRestore.Database(
+      installedBooks = { emptySet() },
+      numbersOf = { emptySet() },
+      exportOwn = { Backup() },
+      restore = { _, _ -> error("no database while a copy is being accepted") },
+      makeDurable = { error("no database while a copy is being accepted") },
+      isOpen = { false },
+    ),
     telemetry = telemetry,
   )
 
@@ -59,15 +69,16 @@ class PwsBackupAgent : BackupAgent() {
 }
 
 /**
- * The copy that goes to the cloud, or null when the database is not ready or the copy has no record of the user: an empty or
- * partial copy must not take the place of the one that is there, which after "start afresh" or a new installation may be all that
- * is left. The process may have been started for this backup, so the startup gets its time, but less than the system gives
+ * The copy that goes to the cloud, or null when the database is not ready, the copy has no record of the user, or [export] has called
+ * `onIncomplete`: an empty or partial copy must not take the place of the one that is there, which after "start afresh" or a new
+ * installation may be all that is left. The process may have been started for this backup, so the startup gets its time, but less than the system gives
  * the agent (30 s) before it kills the process.
  */
-internal suspend fun DatabaseStartup.copyForCloud(export: suspend () -> Backup): ByteArray? {
+internal suspend fun DatabaseStartup.copyForCloud(export: suspend (onIncomplete: () -> Unit) -> Backup): ByteArray? {
   val isReady = withTimeoutOrNull(STARTUP_TIMEOUT) { outcome() } == DatabaseState.Ready
-  val copy = if (isReady) export().takeIf { it.hasUserData() } else null
-  return copy?.let { BackupService().writeAsString(it).toByteArray(Charsets.UTF_8) }
+  var isWhole = true
+  val copy = if (isReady) export { isWhole = false }.takeIf { it.hasUserData() } else null
+  return copy?.takeIf { isWhole }?.let { BackupService().writeAsString(it).toByteArray(Charsets.UTF_8) }
 }
 
 private val STARTUP_TIMEOUT = 20.seconds

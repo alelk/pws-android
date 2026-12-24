@@ -123,8 +123,8 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ platform/                    Android side of the *ExternalActions (share, links, backup file, bundle import)
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
-  ├ BackupManager.kt             export (database + what waits for its books) / restore of user data (pws-core use cases)
-  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready), on restore only stores it
+  ├ BackupManager.kt             export (database + what waits for its songs) / restore of user data (pws-core use cases)
+  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready and the copy is whole), on restore only stores it
   ├ SafetyCopy.kt                 filesDir/user_data_safety_copy.yaml: the data next to the database, written after leaving the app
   ├ PendingRestore.kt            copy from the old phone, manual import, records of an old database: applied book by book (files: see its KDoc)
   ├ PendingRestoreFiles.kt       those files and the moves between them; the one place that deletes a pending file
@@ -256,8 +256,12 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 - ❌ **Exception messages never leave the phone** (they quote song texts): report through `Telemetry.recordError` with a literal label; crashes
   go through the crash transformer — `TelemetryCarriesNoMessageTest`, `WithoutMessagesTest`. Data is never put into an event or an attribute
   (enforced on review; `TelemetryPrivacy` of pws-core drops unknown keys).
-- ✅ **Data that comes by itself is applied once per book and keeps what the phone has** — `PendingRestoreTest`, `PendingRestoreSafetyTest`,
-  `BackupWiringTest`; records of an old database go the same way — `LegacyRecordsHandOverTest`, `LegacyRecordsAtFirstLaunchTest`.
+- ✅ **Data that comes by itself is applied once per song and keeps what the phone has** — `PendingRestoreTest`, `PendingRestoreSafetyTest`,
+  `BackupWiringTest`; a song that the installed edition does not have waits — `PendingRestoreOlderEditionTest`; records of an old database go
+  the same way — `LegacyRecordsHandOverTest`, `LegacyRecordsAtFirstLaunchTest`.
+- ❌ **A record leaves the pending file only when its commit is on the disk** — `PendingRestoreDurabilityTest`.
+- ❌ **An incomplete copy takes the place of no other**, in the cloud or next to the database — `ExportWithPendingTest`, `DatabaseStartupTest`,
+  `SafetyCopyTest`; a copy that cannot be read gives way only to a newer one from the cloud — `UnreadableCopyTest`.
 
 ### Secrets / signing
 

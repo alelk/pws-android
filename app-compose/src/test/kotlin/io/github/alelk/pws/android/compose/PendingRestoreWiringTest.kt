@@ -123,7 +123,10 @@ class PendingRestoreWiringTest :
           "flavorTasks = { flavorStartupTasks(getKoin()) }",
           "PwsDatabaseProvider.runLegacyMigration(androidContext(), get(), get()) { records -> get<PendingRestore>().add(records, newWins = false) }",
           "isDatabaseOpen = { PwsDatabaseProvider.isOpen }",
+          "songNumbers = { get<SongNumberReadRepository>() }",
+          "makeDurable = { get<CommitDurability>().ensure() }",
         ).forEach { step -> withClue(step) { module.split(step).size - 1 shouldBe 1 } }
+        code("di/DatabaseModule.kt") shouldContain "CommitDurability { get<PwsDatabase>().makeCommitsDurable() }"
         // at the startup and after a book install
         module.split("applyPendingRestore = { get<PendingRestore>().apply() }").size - 1 shouldBe 2
       }

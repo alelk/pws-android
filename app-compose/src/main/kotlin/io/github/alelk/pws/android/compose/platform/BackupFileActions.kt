@@ -46,7 +46,8 @@ class BackupFileActions internal constructor(
     cacheDir = context.cacheDir,
     streams = ContentStreams(
       openInput = { context.contentResolver.openInputStream(it) },
-      openOutput = { context.contentResolver.openOutputStream(it) },
+      // "t" cuts an existing file: without it the end of a longer old one stays behind the new text.
+      openOutput = { context.contentResolver.openOutputStream(it, "wt") },
     ),
     operations = Operations(
       exportText = {

@@ -23,6 +23,9 @@ import java.io.IOException
 
 internal const val VERSION = 51
 
+/** The song numbers of each book. */
+private val NUMBERS = 1..9
+
 internal val BOOK_1 = BookId.parse("Book-1")
 internal val BOOK_2 = BookId.parse("Book-2")
 
@@ -120,7 +123,7 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
 
   /** The rest, written before the restore; means nothing to the next launch. */
   val stagedRest = File(dir, "pending_user_restore.rest-next.yaml")
-  fun unreadable(version: Int) = File(dir, "pending_user_restore.unreadable-$version.yaml")
+  fun unreadable(version: Int, copy: Int? = null) = File(dir, "pending_user_restore.unreadable-$version${copy?.let { "-$it" }.orEmpty()}.yaml")
 
   val installed = books.toMutableSet()
   var own = Backup()
@@ -152,21 +155,35 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   /** Runs right after the commit. */
   var onRestored: suspend () -> Unit = {}
 
-  private val installedBooks: suspend () -> Set<BookId> = {
-    onInstalledBooks()
-    installed.toSet()
-  }
-  private val exportOwn: suspend () -> Backup = {
-    onExportOwn()
-    own
-  }
-  private val restore: suspend (Backup, RestorePolicy) -> RestoreReport = { copy, policy ->
-    onRestore(copy)
-    restored += copy
-    policies += policy
-    onRestored()
-    report(copy)
-  }
+  /** The songs that the installed editions do not have. */
+  val missing = mutableSetOf<SongNumber>()
+
+  /** Runs when the app asks for what is committed to be forced to the disk. */
+  var onMakeDurable: suspend () -> Unit = {}
+
+  private fun database(isOpen: Boolean = true) = PendingRestore.Database(
+    installedBooks = {
+      onInstalledBooks()
+      installed.toSet()
+    },
+    numbersOf = { book ->
+      check(book in installed) { "asked for the numbers of $book, which is not installed" }
+      NUMBERS.toSet() - missing.filter { it.bookId == book }.map { it.number }.toSet()
+    },
+    exportOwn = {
+      onExportOwn()
+      own
+    },
+    restore = { copy, policy ->
+      onRestore(copy)
+      restored += copy
+      policies += policy
+      onRestored()
+      report(copy)
+    },
+    makeDurable = { onMakeDurable() },
+    isOpen = { isOpen },
+  )
   private val telemetry = object : Telemetry {
     override fun recordError(throwable: Throwable, message: String?, attributes: Map<String, String>) {
       errors += message
@@ -181,25 +198,25 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   }
 
   /** The app process of [version], with the production reader and writer. */
-  fun app(version: Int = VERSION) = PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry)
+  fun app(version: Int = VERSION) = PendingRestore(dir, version, database(), telemetry)
 
   /** The app before the database is opened, or whose database does not open. */
-  fun appWithoutDatabase() = PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, isDatabaseOpen = { false })
+  fun appWithoutDatabase() = PendingRestore(dir, VERSION, database(isOpen = false), telemetry)
 
   fun appWithFullDisk(): PendingRestore {
     val write: (File, ByteArray) -> Unit = { _, _ -> throw IOException("no space left") }
-    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+    return PendingRestore(dir, VERSION, database(), telemetry, write = write)
   }
 
   /** What is written loses its end, and nobody says so. */
   fun appWhoseDiskLies(): PendingRestore {
     val write: (File, ByteArray) -> Unit = { file, bytes -> writeDurably(file, bytes.copyOf(bytes.size / 2)) }
-    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+    return PendingRestore(dir, VERSION, database(), telemetry, write = write)
   }
 
   fun appThatCannotRead(version: Int, error: Throwable = IllegalArgumentException("bad property")): PendingRestore {
     val read: (String) -> BackupReading = { throw error }
-    return PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry, read = read)
+    return PendingRestore(dir, version, database(), telemetry, read = read)
   }
 
   /**
@@ -214,7 +231,7 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
       writeDurably(file, bytes)
       survive()
     }
-    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+    return PendingRestore(dir, VERSION, database(), telemetry, write = write)
   }
 
   /** Is there a file with exactly this copy, under whatever name? */

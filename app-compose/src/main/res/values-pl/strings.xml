@@ -3,7 +3,7 @@
   <string name="backup_saved">Kopia zapasowa zapisana</string>
   <string name="backup_export_failed">Nie udało się wyeksportować</string>
   <string name="backup_import_done">Import zakończony</string>
-  <string name="backup_import_done_waiting">Import zakończony. Dane śpiewników, których nie ma w telefonie, pojawią się po ich zainstalowaniu</string>
+  <string name="backup_import_done_waiting">Import zakończony. Część danych czeka: pojawi się, gdy jej śpiewniki zostaną zainstalowane lub zaktualizowane</string>
   <plurals name="backup_import_done_unread">
     <item quantity="one">Import zakończony, ale nie udało się odczytać %1$d wpisu</item>
     <item quantity="few">Import zakończony, ale nie udało się odczytać %1$d wpisów</item>

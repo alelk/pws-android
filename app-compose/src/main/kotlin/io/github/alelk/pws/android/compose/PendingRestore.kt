@@ -3,6 +3,7 @@ package io.github.alelk.pws.android.compose
 import io.github.alelk.pws.domain.book.repository.BookReadRepository
 import io.github.alelk.pws.domain.booklibrary.repository.InstalledBookObserveRepository
 import io.github.alelk.pws.domain.core.ids.BookId
+import io.github.alelk.pws.domain.songnumber.repository.SongNumberReadRepository
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.domain.telemetry.TelemetryResult
@@ -26,51 +27,62 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * The user's data that has not been applied yet, because its books are not installed: the copy from the old phone (plan
- * 2026-12-23, step 17), what a manual import has brought for missing books (step 19.5), the records of a database of an older version
- * (step 21.3). Only a folder and lambdas — no Android, so its locks (`PendingRestoreTest`, `PendingRestoreSafetyTest`,
- * `PendingRestoreImportTest`, `LegacyRecordsAtFirstLaunchTest`) run on a plain JVM.
+ * The user's data that has not been applied yet, because its songs are not here - the book is not installed, or its edition is older than
+ * the one of the old phone and does not have the number: the copy from the old phone (plan 2026-12-23, step 17), what a manual import has
+ * brought for missing songs (step 19.5), the records of a database of an older version (step 21.3). Only a folder and lambdas —
+ * no Android, so its locks (`PendingRestoreTest`, `PendingRestoreSafetyTest`,
+ * `PendingRestoreImportTest`, `PendingRestoreDurabilityTest`, `UnreadableCopyTest`, `LegacyRecordsAtFirstLaunchTest`) run on a plain JVM.
  *
- * Every record is applied **once**, when its book is installed; after that the phone is right and the copy is not.
+ * Every record is applied **once**, when its song is here; after that the phone is right and the copy is not.
  * No copy is ever deleted or overwritten while it is the only one. Files (all in the app's `filesDir`):
  *
  * - `pending_user_restore.yaml` — what is **not applied yet**; each pass replaces it with the rest;
  * - `….original.yaml` — the last copy as it came. Its presence says that the pending file is ours; without it the file
  *   is one of 3.4.0-3.8.1, which kept the whole copy even after applying it;
- * - `….original-next.yaml` — an `original` to be: exists only inside [prepare], or after it was cut off;
+ * - `….original-next.yaml` — an `original` to be: exists only inside [prepare] and [accept], or after they were cut off;
  * - `….rest-next.yaml` — the rest to be: exists only inside [apply] and [import], or after they were cut off. It never proves
  *   that the restore was committed, so the next launch deletes it and starts from the pending file, which is still whole;
- * - `….unreadable-<N>.yaml` — could not be parsed by the version with `versionCode` N; a later version tries again;
- * - `….superseded-<K>.yaml` — a newer copy came instead of it, or it had records that could not be read. The app never
- *   reads it.
+ * - `….unreadable-<N>.yaml` — could not be parsed by the version with `versionCode` N (`-<N>-<K>` - another one of the same version); a
+ *   later version tries again and lets it join what waits by then. Only a newer copy from the cloud takes its place, not an import;
+ * - `….superseded-<K>.yaml` — a newer copy came instead of it, it had records that could not be read, or it has joined the pending
+ *   file. The app never reads it.
  *
  * **At the same time.** Everything here runs one at a time in the process ([LOCK]) - [exportWithPending] too, so an export never
- * sees a record both gone from the file and not yet in the database. Whatever [exportOwn], [restore] and [installedBooks]
- * call must therefore not come back here: that is an error, not a second turn. These functions read and parse files: not for the main thread.
+ * sees a record both gone from the file and not yet in the database. Whatever [Database] calls must therefore not come back
+ * here: that is an error, not a second turn. These functions read and parse files: not for the main thread.
  *
- * Errors do not get out of [accept], [prepare] and [apply] (only a cancellation does): they go to [telemetry]. They do get out
- * of [add] and [import], whose callers still have the data.
+ * **On the disk.** The pending file loses records only when the database has them for good ([Database.makeDurable]).
+ *
+ * Errors go to [telemetry]. They do not get out of [prepare] and [apply] (only a cancellation does); they do get out of [accept], [add]
+ * and [import], whose callers still have the data or can say that it has not come.
  *
  * @param dir the app's `filesDir`
- * @param installedBooks the books installed right now
- * @param exportOwn what is in the **database** of this phone, without the pending file: it is asked whether 3.8.1 has applied the file
- * @param restore writes a backup into the user's data; **any** exception but a cancellation means "refused, nothing
- * written"
- * @param isDatabaseOpen may [installedBooks] and [exportOwn] be asked; only [add] is called when they may not
  * @param write puts bytes into a file, replacing it; must be atomic
  */
-@Suppress("LongParameterList") // the seam of step 17 as planned: a folder, a version and four lambdas
 internal class PendingRestore(
   dir: File,
   private val versionCode: Int,
-  private val installedBooks: suspend () -> Set<BookId>,
-  private val exportOwn: suspend () -> Backup,
-  private val restore: suspend (Backup, RestorePolicy) -> RestoreReport,
+  private val database: Database,
   private val telemetry: Telemetry,
-  private val isDatabaseOpen: () -> Boolean = { true },
   private val read: (String) -> BackupReading = BackupService()::read,
   write: (File, ByteArray) -> Unit = ::writeDurably,
 ) {
+  /** What is asked of the database of this phone. */
+  class Database(
+    /** The books installed right now. */
+    val installedBooks: suspend () -> Set<BookId>,
+    /** The song numbers that an installed book has. */
+    val numbersOf: suspend (BookId) -> Set<Int>,
+    /** What is in the **database**, without the pending file: it is asked whether 3.8.1 has applied the file. */
+    val exportOwn: suspend () -> Backup,
+    /** Writes a backup into the user's data; **any** exception but a cancellation means "refused, nothing written". */
+    val restore: suspend (Backup, RestorePolicy) -> RestoreReport,
+    /** After this a power cut does not undo what has been committed; an exception - nobody can promise it. */
+    val makeDurable: suspend () -> Unit,
+    /** May the others be asked; only [add] is called when they may not. */
+    val isOpen: () -> Boolean = { true },
+  )
+
   private val files = PendingRestoreFiles(dir, write)
   private val events = BackupRestoreEvents(telemetry)
 
@@ -79,33 +91,28 @@ internal class PendingRestore(
    * stay on the disk as `superseded`. The new copy goes in first, then the earlier ones go: a kill in between loses
    * neither, and [prepare] finishes the job.
    */
-  fun accept(bytes: ByteArray) = runBlocking {
-    exclusively("accept") {
-      with(files) {
-        keepAside(pending, unlessIt = bytes)
-        write(pending, bytes)
-        supersedeUnreadable()
-        keepAside(original, unlessIt = bytes)
-        write(original, bytes)
-        if (nextOriginal.exists()) supersede(nextOriginal)
-      }
-    }
+  fun accept(bytes: ByteArray) {
+    runBlocking { exclusively("accept") { files.accept(bytes) } }
   }
 
   /** At startup, before anything installs books or restores data: makes sure that the pending file is ours. */
-  suspend fun prepare() = exclusively("prepare") { makeOurs() }
+  suspend fun prepare() {
+    exclusively("prepare") { makeOurs() }
+  }
 
-  /** At startup and after every book install: restores what belongs to the installed books and is not applied yet. */
-  suspend fun apply() = exclusively("apply") {
-    // Without `original` nobody knows whether 3.8.1 has already applied this file: prepare() has failed, wait for it.
-    if (files.pending.exists() && files.original.exists()) {
-      catchingFailure {
-        // Asked before the restore: a book that gets installed during it has not got its records.
-        val installed = installedBooks()
-        if (installed.isNotEmpty()) applyTo(installed)
+  /** At startup and after every install or update of a book: restores what belongs to the songs that are here and is not applied yet. */
+  suspend fun apply() {
+    exclusively("apply") {
+      // Without `original` nobody knows whether 3.8.1 has already applied this file: prepare() has failed, wait for it.
+      if (files.pending.exists() && files.original.exists()) {
+        catchingFailure {
+          // Asked before the restore: a book that gets installed during it has not got its records.
+          val installed = database.installedBooks()
+          if (installed.isNotEmpty()) applyTo(installed)
+        }
+          .onFailure { events.stopped(RestoreSource.Cloud, TelemetryResult.FAILED) }
+          .getOrThrow()
       }
-        .onFailure { events.stopped(RestoreSource.Cloud, TelemetryResult.FAILED) }
-        .getOrThrow()
     }
   }
 
@@ -119,7 +126,7 @@ internal class PendingRestore(
    */
   suspend fun add(data: Backup, newWins: Boolean) = oneAtATime {
     if (data.recordCount() > 0) {
-      makeOurs(if (isDatabaseOpen()) installedBooks else ({ emptySet() }))
+      makeOurs(if (database.isOpen()) database.installedBooks else ({ emptySet() }))
       val all = withWaiting(data, newWins)
       if (!files.original.exists()) files.write(files.original, data.toBytes())
       val bytes = all.toBytes()
@@ -129,7 +136,7 @@ internal class PendingRestore(
   }
 
   /**
-   * The file the user has picked: what belongs to the installed books is restored now and overwrites what the phone has, the rest
+   * The file the user has picked: what belongs to the songs that are here is restored now and overwrites what the phone has, the rest
    * waits. All or nothing: after an exception the user's data and the pending file are as they were (except for a rename that fails
    * after the commit: then the first half is in, and the same file can be imported again).
    *
@@ -147,7 +154,7 @@ internal class PendingRestore(
     var isOriginalNew = false
     return catchingFailure {
       makeOurs()
-      val (part, rest) = reading.backup.split(installedBooks())
+      val (part, rest) = reading.backup.split(database.installedBooks(), database.numbersOf)
       if (rest != null) {
         // Both take their space on the disk before the restore, see applyTo.
         files.write(files.nextRest, withWaiting(rest, newWins = true).toBytes())
@@ -155,7 +162,7 @@ internal class PendingRestore(
         if (isOriginalNew) files.write(files.original, reading.backup.toBytes())
       }
       stopped = TelemetryResult.REFUSED
-      val report = part?.let { restore(it, RestorePolicy.Overwrite) } ?: RestoreReport()
+      val report = part?.let { database.restore(it, RestorePolicy.Overwrite) } ?: RestoreReport()
       stopped = TelemetryResult.FAILED
       if (rest != null) rename(files.nextRest, files.pending)
       events.restored(RestoreSource.File, reading.unread, part, report, rest)
@@ -169,22 +176,25 @@ internal class PendingRestore(
   }
 
   /**
-   * Everything the user has: [exportOwn], the database alone, and what waits for its books; where they disagree, the database is right
+   * Everything the user has: [exportOwn], the database alone, and what waits for its songs; where they disagree, the database is right
    * (DS9). A pending file that cannot be read costs only itself: the error is recorded, the copy is the database. [onIncomplete] is
-   * called when something of the pending file is not in the result, for whatever reason.
+   * called, once, when something that waits is not in the result, for whatever reason; a copy that was put aside unread is not in it.
    */
   suspend fun exportWithPending(onIncomplete: () -> Unit = {}, exportOwn: suspend () -> Backup): Backup = oneAtATime {
     val own = exportOwn()
-    catchingFailure { notApplied(onIncomplete)?.let { own.mergedWith(it) } ?: own }
+    var isWhole = !files.hasUnreadable
+    val copy = catchingFailure { notApplied(onLeftOut = { isWhole = false })?.let { own.mergedWith(it) } ?: own }
       .onFailure {
-        onIncomplete()
+        isWhole = false
         telemetry.recordError(it, "backup_export_without_pending")
       }
       .getOrDefault(own)
+    if (!isWhole) onIncomplete()
+    copy
   }
 
   /**
-   * What is in the pending file and not on the phone. In two states the records of the installed books may have been applied, and
+   * What is in the pending file and not on the phone. In two states the records of the songs that are here may have been applied, and
    * the user may have removed some of them since, so only the others are taken: a file of 3.8.1 that [prepare] has not seen yet, and
    * a pass that was cut off (the staged rest is there). The file itself is left alone, the next launch settles it. A pass cut off
    * with no rest to stage cannot be told from one that has not begun; the next launch brings its records back to the phone anyway.
@@ -193,32 +203,38 @@ internal class PendingRestore(
     if (!files.pending.exists()) return null
     val reading = read.parse(files.pending.readText())
     val isSettled = files.original.exists() && !files.nextRest.exists()
-    val split = if (isSettled) null else reading.backup.split(installedBooks())
+    val split = if (isSettled) null else reading.backup.split(database.installedBooks(), database.numbersOf)
     if (reading.unread > 0 || split?.part != null) onLeftOut()
     return if (split == null) reading.backup else split.rest
   }
 
   /** After this a pending file, if there is one, is ours: with `original` next to it, and only what is not applied yet. */
-  private suspend fun makeOurs(installedBooks: suspend () -> Set<BookId> = this.installedBooks) {
+  private suspend fun makeOurs(installedBooks: suspend () -> Set<BookId> = database.installedBooks) {
     files.nextRest.delete() // if it cannot be deleted, the next pass overwrites it
+    files.settleAccept()
     if (!files.pending.exists()) files.bringBackUnreadable(versionCode)
-    // A file that is there next to an unreadable one came after it: the older copy must not come back over it.
-    if (files.pending.exists()) files.supersedeUnreadable()
+    // Next to a pending file that came by an import or `add` neither replaces the other; where they disagree, the pending file is right.
+    // Killed before the copy is superseded, the next launch joins it once more, before any pass.
+    for (copy in files.unreadableByOthers(versionCode)) {
+      val reading = readOrPutAside(copy, copy.readBytes()) ?: continue
+      events.joined(reading)
+      files.write(files.pending, withWaiting(reading.backup, newWins = false).toBytes())
+      files.supersede(copy)
+    }
     if (!files.original.exists()) adoptFileOf381(installedBooks)
   }
 
   private suspend fun applyTo(installed: Set<BookId>) {
     val bytes = files.pending.readBytes()
-    val reading = readOrPutAside(bytes) ?: return
-    val (part, rest) = reading.backup.split(installed)
+    val reading = readOrPutAside(files.pending, bytes) ?: return
+    val (part, rest) = reading.backup.split(installed, database.numbersOf)
     if (part == null) return
     if (reading.unread > 0) files.keepWholePending(bytes)
     // Takes its space on the disk before the restore: no space - no restore, instead of a restore at every launch.
     if (rest != null) files.write(files.nextRest, rest.toBytes())
-    // The pending file changes only after the commit: a process killed in between repeats the part and loses nothing.
-    // A power cut may lose the part: SQLite (WAL, synchronous=NORMAL) may drop the last commit when the rest is already
-    // on the disk. Then the part is only in `original`.
-    catchingFailure { restore(part, RestorePolicy.KeepExisting) }
+    // The pending file changes only after the commit is on the disk: a process killed in between, a power cut or a commit that cannot be
+    // made durable repeat the part and lose nothing.
+    catchingFailure { database.restore(part, RestorePolicy.KeepExisting) }
       .onFailure {
         val section = if (it is BackupRestoreRefused) mapOf(TelemetryAttr.STAGE to it.section) else emptyMap()
         telemetry.recordError(it, "pending_restore_refused", section)
@@ -226,6 +242,7 @@ internal class PendingRestore(
         files.nextRest.delete()
       }
       .onSuccess { report ->
+        database.makeDurable()
         if (rest == null) files.deletePending() else rename(files.nextRest, files.pending)
         events.restored(RestoreSource.Cloud, reading.unread, part, report, rest)
       }
@@ -234,7 +251,7 @@ internal class PendingRestore(
   /**
    * A file without `original` next to it was left by 3.4.0-3.8.1. They kept the whole copy until all its books were
    * installed and applied it at every start, so: a trace of its records on the phone means that the part of the
-   * installed books has been applied; no trace means that every attempt was refused. A part that can leave no trace
+   * songs that are here has been applied; no trace means that every attempt was refused. A part that can leave no trace
    * (only book preferences and settings) counts as applied: coming again, it would undo newer choices of the user.
    * A file with a record that cannot be read was not applied, whatever is on the phone: they read it whole or not at all.
    *
@@ -242,16 +259,17 @@ internal class PendingRestore(
    * while `pending` is already the rest, it is staged as `original-next` first.
    */
   private suspend fun adoptFileOf381(installedBooks: suspend () -> Set<BookId>) {
-    if (files.isAdoptionCutOff()) return move(files.nextOriginal, files.original)
+    if (files.isAdoptionCutOff) return move(files.nextOriginal, files.original)
     if (!files.pending.exists()) return
     val bytes = files.pending.readBytes()
-    val reading = readOrPutAside(bytes) ?: return
+    val reading = readOrPutAside(files.pending, bytes) ?: return
     val installed = installedBooks()
-    val (part, rest) = reading.backup.split(installed)
+    val (part, rest) = reading.backup.split(installed, database.numbersOf)
     val tried = part.takeIf { installed.isNotEmpty() && reading.unread == 0 }
-    val isApplied = tried != null && (!tried.canLeaveTrace() || exportOwn().hasTraceOf(tried))
+    val isApplied = tried != null && (!tried.canLeaveTrace() || database.exportOwn().hasTraceOf(tried))
     files.write(files.nextOriginal, bytes)
     if (isApplied) {
+      database.makeDurable()
       if (rest != null) files.write(files.pending, rest.toBytes()) else files.deletePending()
     }
     move(files.nextOriginal, files.original)
@@ -261,20 +279,18 @@ internal class PendingRestore(
   private fun withWaiting(data: Backup, newWins: Boolean): Backup {
     if (!files.pending.exists()) return data
     val bytes = files.pending.readBytes()
-    val waiting = readOrPutAside(bytes) ?: return data
-    if (waiting.unread > 0) {
-      files.keepWholePending(bytes)
-      events.restored(RestoreSource.Cloud, waiting.unread, part = null, RestoreReport(), rest = waiting.backup)
-    }
+    val waiting = readOrPutAside(files.pending, bytes) ?: return data
+    if (waiting.unread > 0) files.keepWholePending(bytes)
+    events.joined(waiting)
     return if (newWins) data.mergedWith(waiting.backup) else waiting.backup.mergedWith(data)
   }
 
-  /** A disk that does not answer is not a bad copy: the bytes are read by the caller, outside of this check. */
-  private fun readOrPutAside(bytes: ByteArray): BackupReading? = catchingFailure { read.parse(bytes.toString(Charsets.UTF_8)) }
+  /** A disk that does not answer is not a bad copy: the [bytes] of [file] are read by the caller, outside of this check. */
+  private fun readOrPutAside(file: File, bytes: ByteArray): BackupReading? = catchingFailure { read.parse(bytes.toString(Charsets.UTF_8)) }
     .onFailure {
       telemetry.recordError(it, "pending_restore_unreadable")
       events.stopped(RestoreSource.Cloud, TelemetryResult.UNREADABLE)
-      files.putAsideUnreadable(versionCode)
+      files.putAsideUnreadable(file, versionCode)
     }
     .getOrNull()
 
@@ -290,7 +306,7 @@ internal class PendingRestore(
   }
 }
 
-/** What a manual import has come to: [unread] records could not be read; [isWaiting] - some wait for their books. */
+/** What a manual import has come to: [unread] records could not be read; [isWaiting] - some wait for their books or songs. */
 internal class ImportedBackup(val unread: Int, val isWaiting: Boolean)
 
 /** One per process, not per instance: `onRestore` works on an instance of its own, with or without Koin. */
@@ -317,30 +333,37 @@ private fun ((String) -> BackupReading).parse(text: String): BackupReading = thi
 }
 
 /** How many records could not be read. */
-private val BackupReading.unread: Int get() = skipped.values.sum()
+internal val BackupReading.unread: Int get() = skipped.values.sum()
 
 /**
- * [PendingRestore] of the app. The repositories come as functions: whoever only gets a [PendingRestore], or runs it
+ * [PendingRestore] of the app. Whatever needs the database comes as functions: whoever only gets a [PendingRestore], or runs it
  * without a pending copy, must not open the database.
  */
+@Suppress("LongParameterList") // a folder, telemetry and one function per thing behind the database
 internal fun pendingRestore(
   dir: File,
   telemetry: Telemetry,
   isDatabaseOpen: () -> Boolean,
   books: () -> BookReadRepository,
   installedBooks: () -> InstalledBookObserveRepository,
+  songNumbers: () -> SongNumberReadRepository,
   backupManager: () -> BackupManager,
+  makeDurable: suspend () -> Unit,
 ) = PendingRestore(
   dir = dir,
   versionCode = BuildConfig.VERSION_CODE,
-  // "No books yet" has always been asked of the catalogue; both tables are written in one transaction.
-  installedBooks = {
-    if (books().count() == 0) emptySet() else installedBooks().observeAll().first().map { it.bookId }.toSet()
-  },
-  exportOwn = { backupManager().exportDatabase(source = "pending-restore") },
-  restore = { copy, policy -> backupManager().restoreBackup(copy, policy) },
+  database = PendingRestore.Database(
+    // "No books yet" has always been asked of the catalogue; both tables are written in one transaction.
+    installedBooks = {
+      if (books().count() == 0) emptySet() else installedBooks().observeAll().first().map { it.bookId }.toSet()
+    },
+    numbersOf = { book -> songNumbers().getAllByBookId(book).map { it.number }.toSet() },
+    exportOwn = { backupManager().exportDatabase(source = "pending-restore") },
+    restore = { copy, policy -> backupManager().restoreBackup(copy, policy) },
+    makeDurable = makeDurable,
+    isOpen = isDatabaseOpen,
+  ),
   telemetry = telemetry,
-  isDatabaseOpen = isDatabaseOpen,
 )
 
 private fun Backup.toBytes(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)

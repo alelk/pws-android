@@ -20,22 +20,64 @@ internal class PendingRestoreFiles(private val dir: File, private val write: (Fi
   fun write(file: File, bytes: ByteArray) = write.invoke(file, bytes)
 
   /** The staged copy is there and `pending` is not it any more: only the last rename of the adoption is missing. */
-  fun isAdoptionCutOff(): Boolean {
-    if (!nextOriginal.exists()) return false
-    return !pending.exists() || !pending.readBytes().contentEquals(nextOriginal.readBytes())
+  val isAdoptionCutOff: Boolean
+    get() = nextOriginal.exists() && (!pending.exists() || !pending.readBytes().contentEquals(nextOriginal.readBytes()))
+
+  /** The copies that no version has read so far. */
+  private val unreadable: List<File> get() = dir.listFiles().orEmpty().filter { UNREADABLE.matches(it.name) }
+
+  val hasUnreadable: Boolean get() = unreadable.isNotEmpty()
+
+  /** The `versionCode` in the name of an unreadable copy, and which one of that version it is. */
+  private val File.unreadableBy: Pair<Int, Int>
+    get() = UNREADABLE.matchEntire(name)?.destructured.let { (it?.component1()?.toIntOrNull() ?: 0) to (it?.component2()?.toIntOrNull() ?: 1) }
+
+  /**
+   * A newer whole copy takes the place of every earlier one. Next to an unreadable copy a pending file may also be what an import has
+   * left to wait, so there the newer copy is staged as `original-next` first: that is how [settleAccept] tells them apart.
+   */
+  fun accept(bytes: ByteArray) {
+    keepAside(pending, unlessIt = bytes)
+    if (original.exists() && hasUnreadable) {
+      keepAside(nextOriginal, unlessIt = bytes)
+      write(nextOriginal, bytes)
+    }
+    write(pending, bytes)
+    finishAccept(bytes)
   }
 
-  fun putAsideUnreadable(versionCode: Int) = move(pending, File(dir, "pending_user_restore.unreadable-$versionCode.yaml"))
+  private fun finishAccept(bytes: ByteArray) {
+    unreadable.forEach { supersede(it) }
+    keepAside(original, unlessIt = bytes)
+    write(original, bytes)
+    if (nextOriginal.exists()) supersede(nextOriginal)
+  }
 
-  /** A copy that another version could not read gets its name back, and `original`: it has never been applied. */
+  /** Finishes an [accept] that was cut off, so that an older unreadable copy does not come back over the newer one. */
+  fun settleAccept() {
+    when {
+      // Whoever else writes the pending file writes `original` before it.
+      !original.exists() -> if (pending.exists()) unreadable.forEach { supersede(it) }
+
+      nextOriginal.exists() -> {
+        val arrived = nextOriginal.readBytes()
+        if (pending.exists() && pending.readBytes().contentEquals(arrived)) finishAccept(arrived) else supersede(nextOriginal)
+      }
+    }
+  }
+
+  /** [file] could not be read by the version [versionCode]. */
+  fun putAsideUnreadable(file: File, versionCode: Int) {
+    val names = sequenceOf("$versionCode") + generateSequence(2) { it + 1 }.map { "$versionCode-$it" }
+    move(file, names.map { File(dir, "pending_user_restore.unreadable-$it.yaml") }.first { !it.exists() })
+  }
+
+  /** The newest copy that another version could not read gets its name back, and `original`: it has never been applied. */
   fun bringBackUnreadable(versionCode: Int) {
-    val newest = unreadableCopies().maxByOrNull { it.unreadableBy() ?: 0 } ?: return
-    if (newest.unreadableBy() == versionCode) return
+    val newest = unreadableByOthers(versionCode).firstOrNull() ?: return
     if (!original.exists()) write(original, newest.readBytes())
     move(newest, pending)
   }
-
-  fun supersedeUnreadable() = unreadableCopies().forEach { supersede(it) }
 
   fun supersede(file: File) = move(file, supersededName())
 
@@ -66,10 +108,10 @@ internal class PendingRestoreFiles(private val dir: File, private val write: (Fi
     if (!pending.delete()) throw IOException("${pending.name} cannot be deleted")
   }
 
-  private fun unreadableCopies(): List<File> = dir.listFiles().orEmpty().filter { UNREADABLE.matches(it.name) }
-
-  /** The `versionCode` in the name of an unreadable copy. */
-  private fun File.unreadableBy(): Int? = UNREADABLE.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()
+  /** The copies that this version has not tried to read yet, the newest first. */
+  fun unreadableByOthers(versionCode: Int): List<File> = unreadable
+    .filter { it.unreadableBy.first != versionCode }
+    .sortedWith(compareByDescending<File> { it.unreadableBy.first }.thenByDescending { it.unreadableBy.second })
 
   private fun supersededName(): File = generateSequence(1) { it + 1 }
     .map { File(dir, "pending_user_restore.superseded-$it.yaml") }
@@ -77,7 +119,7 @@ internal class PendingRestoreFiles(private val dir: File, private val write: (Fi
 
   private companion object {
     const val PREFIX = "pending_user_restore."
-    val UNREADABLE = Regex("""pending_user_restore\.unreadable-(\d+)\.yaml""")
+    val UNREADABLE = Regex("""pending_user_restore\.unreadable-(\d+)(?:-(\d+))?\.yaml""")
   }
 }
 

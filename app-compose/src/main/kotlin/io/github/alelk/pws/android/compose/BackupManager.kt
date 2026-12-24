@@ -11,7 +11,7 @@ import io.github.alelk.pws.portable.model.Backup
  * Auto Backup ([PwsBackupAgent], [PendingRestore]) call it. A refused restore is thrown as [BackupRestoreRefused] and
  * has written nothing (the restore is one transaction).
  *
- * @param withPending adds the records that wait for their books to the export it is given ([PendingRestore.exportWithPending])
+ * @param withPending adds the records that wait for their songs to the export it is given ([PendingRestore.exportWithPending])
  * and calls `onIncomplete` when it could not add all of them
  */
 class BackupManager(
@@ -22,7 +22,7 @@ class BackupManager(
 
   /**
    * The one export of every copy that leaves the database, by hand, to the cloud or next to the database ([SafetyCopy]): the database
-   * and what waits for its books. Not for [PendingRestore] itself, which would find its own file in it.
+   * and what waits for its songs. Not for [PendingRestore] itself, which would find its own file in it.
    */
   suspend fun exportBackup(source: String, onIncomplete: () -> Unit = {}): Backup = withPending(onIncomplete) { exportDatabase(source) }
 

@@ -70,8 +70,8 @@ A database file that does not open is deleted only if its schema was never finis
 
 The database and the passphrase files do not leave the device, because the Keystore key does not: see the table in
 [Files of the app](#files-of-the-app-backup-and-device-transfer). User data leaves it as YAML that the app does not encrypt: the copy
-that `PwsBackupAgent` gives to Android's cloud backup (written only when the database is ready and the copy has a record of the user:
-an edited song, a favorite, a view or a tag of their own), a file the user exports, and — by the rules of device-to-device transfer —
+that `PwsBackupAgent` gives to Android's cloud backup (written only when the database is ready, nothing that waits was left out and the
+copy has a record of the user: an edited song, a favorite, a view or a tag of their own), a file the user exports, and — by the rules of device-to-device transfer —
 the safety copy and the pending restore files.
 
 ### "Start afresh"
@@ -96,7 +96,8 @@ otherwise the move is finished.
 pending restore — **not encrypted by the app**, readable only by the app itself (and by whoever has root or a debuggable build). It is written
 after the user leaves the app, at most once a minute, and is read at a startup that finds no `pws.db` and when the user starts
 afresh. A copy without any record of the user does not replace one that has, or may have, some; an export that has left something out
-does not replace any copy. The app does not send it anywhere; it is not part of the key/value cloud backup, and no rule excludes it
+does not replace any copy. Something is left out while the pending file cannot be read whole and while there is a
+`pending_user_restore.unreadable-<N>.yaml`; the cloud copy keeps to the same rule. The app does not send it anywhere; it is not part of the key/value cloud backup, and no rule excludes it
 from the system's device-to-device transfer to a new phone. A copy that cannot be read whole is kept as
 `user_data_safety_copy.unreadable-<versionCode>.yaml` (the first one of a version) before a new one takes its place.
 Locked by `SafetyCopyTest`.
@@ -136,7 +137,7 @@ that opens without a key is carried.
 | sharedpref | `pws_catalog_source.xml` | which mirror of the book catalog answered | yes | yes |
 | sharedpref | `PublicCertificatePrefs.xml` `InstallIdentifierPrefs.xml` `metrics_sdk_sp.xml` | RuStore SDKs: certificates, an installation id, metrics | by the SDK | yes |
 | file | `user_data_safety_copy.yaml` `user_data_safety_copy.yaml.tmp` `user_data_safety_copy.unreadable-*.yaml` | the user's data next to the database, plain YAML | no | yes: of use on a new phone |
-| file | `pending_user_restore.yaml` `pending_user_restore.original.yaml` `pending_user_restore.original-next.yaml` `pending_user_restore.rest-next.yaml` `pending_user_restore.unreadable-*.yaml` `pending_user_restore.superseded-*.yaml` `pending_user_restore.*.tmp` `pending_user_restore.yaml.tmp` | the user's data that waits for its books, and `original`, plain YAML | no, see `PendingRestore` | yes: of use on a new phone |
+| file | `pending_user_restore.yaml` `pending_user_restore.original.yaml` `pending_user_restore.original-next.yaml` `pending_user_restore.rest-next.yaml` `pending_user_restore.unreadable-*.yaml` `pending_user_restore.superseded-*.yaml` `pending_user_restore.*.tmp` `pending_user_restore.yaml.tmp` | the user's data that waits for its songs, and `original`, plain YAML | no, see `PendingRestore` | yes: of use on a new phone |
 | file | `datastore/app-settings.preferences_pb` | the settings of the app | no | yes |
 | file | `datastore/pws-app-preferences.preferences_pb` | the purchases of the RuStore build | no | yes |
 | file | `profileInstalled` | AndroidX: the profile installer's mark | yes | yes |
@@ -171,7 +172,7 @@ migration runs at startup, before anything installs books:
    YAML). What waits there already is newer and wins;
 3. the file is moved to `databases/legacy-migrated/`, never deleted; a name that is taken there is not written over, the file goes to
    `<name>.2`, `<name>.3`… Only after 2: from now on it is not migrated again;
-4. the records of the installed books are applied before the first screen, the others when their books are installed. The phone is
+4. the records of the songs that are here are applied before the first screen, the others when their books are installed or updated. The phone is
    right where it already has something (`RestorePolicy.KeepExisting`).
 
 | What fails | What happens |

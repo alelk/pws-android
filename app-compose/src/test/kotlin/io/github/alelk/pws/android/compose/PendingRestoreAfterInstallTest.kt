@@ -10,10 +10,12 @@ import io.github.alelk.pws.contentdelivery.install.BookImporterImpl
 import io.github.alelk.pws.data.repository.room.book.BookObserveRepositoryImpl
 import io.github.alelk.pws.data.repository.room.booklibrary.BookContentWriterImpl
 import io.github.alelk.pws.data.repository.room.installed_book.InstalledBookRepositoryImpl
+import io.github.alelk.pws.data.repository.room.songnumber.SongNumberRepositoryImpl
 import io.github.alelk.pws.data.repository.room.transaction.RoomTransactionRunner
 import io.github.alelk.pws.database.PwsDatabase
 import io.github.alelk.pws.database.booklibrary.BookLibraryScenario
 import io.github.alelk.pws.database.booklibrary.BookLibraryScenario.dumpContentTables
+import io.github.alelk.pws.database.makeCommitsDurable
 import io.github.alelk.pws.database.withPwsSchema
 import io.github.alelk.pws.domain.core.Color
 import io.github.alelk.pws.domain.core.Locale
@@ -58,9 +60,19 @@ class PendingRestoreAfterInstallTest :
           val importer = BookImporterImpl(ImportBookBundleUseCase(writer, ImportMomentClock))
           val books = BookObserveRepositoryImpl(db.bookDao())
           val installedBooks = InstalledBookRepositoryImpl(db.installedBookDao())
+          val songNumbers = SongNumberRepositoryImpl(db.songNumberDao())
           val pending = File(ctx.filesDir, PendingRestore.FILE_NAME)
           val pendingRestore =
-            pendingRestore(ctx.filesDir, NoOpTelemetry, { true }, { books }, { installedBooks }, { backupManager })
+            pendingRestore(
+              dir = ctx.filesDir,
+              telemetry = NoOpTelemetry,
+              isDatabaseOpen = { true },
+              books = { books },
+              installedBooks = { installedBooks },
+              songNumbers = { songNumbers },
+              backupManager = { backupManager },
+              makeDurable = { db.makeCommitsDurable() },
+            )
           pendingRestore.accept(BackupService().writeAsString(pendingBackup()).toByteArray(Charsets.UTF_8))
 
           val steps = mutableListOf<String>()

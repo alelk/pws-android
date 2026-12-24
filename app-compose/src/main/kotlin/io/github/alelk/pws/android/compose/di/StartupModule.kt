@@ -15,6 +15,7 @@ import io.github.alelk.pws.android.compose.pendingRestore
 import io.github.alelk.pws.database.PwsDatabaseProvider
 import io.github.alelk.pws.domain.book.repository.BookReadRepository
 import io.github.alelk.pws.domain.booklibrary.repository.InstalledBookObserveRepository
+import io.github.alelk.pws.domain.songnumber.repository.SongNumberReadRepository
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.features.platform.AppStartupTasks
 import kotlinx.coroutines.CompletableDeferred
@@ -47,7 +48,9 @@ internal fun startupModule(applicationScope: CoroutineScope) = module {
       isDatabaseOpen = { PwsDatabaseProvider.isOpen },
       books = { get<BookReadRepository>() },
       installedBooks = { get<InstalledBookObserveRepository>() },
+      songNumbers = { get<SongNumberReadRepository>() },
       backupManager = { get<BackupManager>() },
+      makeDurable = { get<CommitDurability>().ensure() },
     )
   }
   // Made at the first leaving of the app or for a startup without a database. `export` waits for Ready: nothing here opens the database.

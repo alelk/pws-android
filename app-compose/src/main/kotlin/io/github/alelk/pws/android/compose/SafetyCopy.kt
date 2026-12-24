@@ -21,14 +21,14 @@ import kotlin.time.Duration.Companion.minutes
  * end of it - and written only if something but the time has changed. Never:
  * - without a ready database;
  * - an empty copy over one that has, or may have, records of the user;
- * - an export that has left something out over any copy.
+ * - an export that has left something out over any copy. The copy for the cloud keeps to the same rule ([copyForCloud]).
  *
  * A copy that cannot be read whole is kept as `user_data_safety_copy.unreadable-<versionCode>.yaml` before it gives way: the first
  * one of a version, the app never reads it.
  *
  * No Android in the class, so its locks (`SafetyCopyTest`) run on a plain JVM.
  *
- * @param export the database and what waits for its books; calls `onIncomplete` when a part of the latter is not in the result
+ * @param export the database and what waits for its songs; calls `onIncomplete` when a part of the latter is not in the result
  * @param write puts bytes into a file, replacing it; must be atomic
  */
 @Suppress("LongParameterList") // the seams of the class: a folder, a version, a scope and lambdas

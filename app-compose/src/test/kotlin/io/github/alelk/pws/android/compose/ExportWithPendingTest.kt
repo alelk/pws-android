@@ -13,7 +13,7 @@ import java.io.IOException
 import kotlin.concurrent.thread
 
 /**
- * Step 19.5 of plan 2026-12-23, P4 and DS9: a copy that leaves the phone is the database **and** what waits for its books. The mine: the
+ * Step 19.5 of plan 2026-12-23, P4 and DS9: a copy that leaves the phone is the database **and** what waits for its songs. The mine: the
  * new phone sends its half-empty copy to the cloud over the only whole one - or, the other way round, the copy brings back
  * what the user has removed.
  */
@@ -133,6 +133,28 @@ class ExportWithPendingTest :
         listOf(nothingWaits, settled, notAppliedYet, notSeenButNothingInstalledBelongs).map { isIncomplete(it) } shouldBe List(4) { false }
         listOf(badRecord, unreadable, notSeenByPrepare).map { isIncomplete(it) } shouldBe List(3) { true }
       }
+    }
+
+    // R23A-3, R23B-5 of plan 2026-12-23: nothing else says any more that there are records which no export has.
+    test("a copy put aside as unreadable makes every export incomplete, told once; a version that reads it ends that") {
+      suspend fun timesTold(phone: Phone): Int {
+        var times = 0
+        phone.app().exportWithPending({ times++ }) { phone.own }
+        return times
+      }
+      val phone = Phone(tempdir(), setOf(BOOK_1))
+      phone.accept(OLD_PHONE)
+      phone.launchApp(phone.appThatCannotRead(VERSION))
+      withClue("alone") { timesTold(phone) shouldBe 1 }
+
+      phone.import(REST_OF_BOOK_2)
+      withClue("next to the rest of an import") { timesTold(phone) shouldBe 1 }
+      phone.pending.writeText("just a text")
+      withClue("next to one more that cannot be read") { timesTold(phone) shouldBe 1 }
+
+      phone.pending.delete()
+      phone.launchApp(phone.app(VERSION + 1))
+      withClue("read at last") { timesTold(phone) shouldBe 0 }
     }
 
     test("pair: a database that cannot be read is an error, not a copy with the rest alone") {

@@ -62,6 +62,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   PwsBackupAgent.kt                Android Backup agent
   PendingRestore.kt                applies the copy from the old phone, a manual import and the records of an older database book by book
   PendingRestoreFiles.kt           its files and the moves between them
+  di/CommitDurability.kt           forces the commits of the database to the disk before `PendingRestore` gives a record up
   BackupRestoreEvents.kt           the `backup_restore` event: counts only
   LegacyMigrationGate.kt           nothing installs books or restores data before the legacy migration
   SafetyCopy.kt                    copy of the user's data next to the database, for when its file is lost

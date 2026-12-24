@@ -466,11 +466,21 @@ class DatabaseStartupTest :
       }
     }
 
+    // R23A-3, R23B-5: like the safety copy, see `SafetyCopyTest`.
+    test("a copy that has left something out is not sent, however large it is") {
+      runTest {
+        val app = App(this)
+        app.launch()
+        app.startup.copyForCloud { onIncomplete -> OLD_PHONE.also { onIncomplete() } } shouldBe null
+      }
+    }
+
     // The agent itself does not run on a plain JVM.
-    test("the agent exports nowhere but in copyForCloud") {
+    test("the agent exports nowhere but in copyForCloud, and passes on that a copy is not whole") {
       val agent = scanFiles("app-compose/src/main").single { it.relativePath.endsWith("/PwsBackupAgent.kt") }.code
       Regex("""exportBackup\(""").findAll(agent).count() shouldBe 1
       Regex("""\.copyForCloud \{[^}]*exportBackup\(""").findAll(agent).count() shouldBe 1
+      Regex("""\.copyForCloud \{ onIncomplete ->[^}]*exportBackup\([^}]*onIncomplete\(\)""").findAll(agent).count() shouldBe 1
     }
 
     test("a startup that does not end leaves the previous copy in the cloud") {

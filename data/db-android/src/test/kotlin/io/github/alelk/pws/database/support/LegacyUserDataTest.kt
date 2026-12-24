@@ -183,7 +183,7 @@ class LegacyUserDataTest :
     context("nothing is lost silently") {
       test("records of a book that is not installed wait for it, every kind") {
         versionsWithTags { version ->
-          val (part, rest) = everyKind(version).userData().backup.split(installed = setOf(BookId.parse("PV3300")))
+          val (part, rest) = everyKind(version).userData().backup.split(installed = setOf(BookId.parse("PV3300"))) { setOf(1) }
           part.shouldNotBeNull().numbersByKind() shouldBe KINDS.associateWith { setOf(number("PV3300#1")) }
           rest.shouldNotBeNull().numbersByKind() shouldBe KINDS.associateWith { setOf(number("PV800#3")) }
         }

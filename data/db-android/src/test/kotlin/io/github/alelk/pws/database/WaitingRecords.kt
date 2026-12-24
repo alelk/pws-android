@@ -33,7 +33,7 @@ internal class WaitingRecords(private val db: PwsDatabase) {
 
   suspend fun apply() {
     val installed = db.installedBookDao().observeAll().first().map { it.bookId }.toSet()
-    val (part, rest) = waiting?.split(installed) ?: return
+    val (part, rest) = waiting?.split(installed) { book -> db.songNumberDao().getByBookId(book).map { it.number }.toSet() } ?: return
     if (part != null) restore(part, RestorePolicy.KeepExisting).fold({ error(it.toString()) }, {})
     text = rest?.let { BackupService().writeAsString(it) }
   }

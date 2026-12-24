@@ -75,12 +75,13 @@ bundles (see [`data-security.md`](data-security.md)).
 | the user's data and the books | `databases/pws.db`, encrypted | `:data:db-android`, pws-core repositories |
 | its passphrase | `shared_prefs/pws_db_security_v2.xml`, encrypted with a Keystore key | `KeyManager` |
 | the safety copy | `filesDir/user_data_safety_copy.yaml`, not encrypted by the app | `SafetyCopy` |
-| records that wait for their books | `filesDir/pending_user_restore*.yaml`, not encrypted by the app | `PendingRestore` |
+| records that wait for their songs | `filesDir/pending_user_restore*.yaml`, not encrypted by the app | `PendingRestore` |
 | old and set aside databases | `databases/legacy-migrated/`, `databases/unopened/` | never deleted |
 
 The full table, with what a backup and a device transfer take, is in [`data-security.md`](data-security.md). `PendingRestore` applies
-each record once, when its book is installed, and keeps what the phone has (`RestorePolicy.KeepExisting`); a manual import overwrites
-for the installed books and leaves the rest waiting.
+each record once, when its book is installed and has the song number, and keeps what the phone has (`RestorePolicy.KeepExisting`); a manual
+import overwrites for the songs that are here and leaves the rest waiting. A record leaves the pending file only after its commit has been
+forced to the disk (`makeCommitsDurable`).
 
 ---
 
@@ -98,7 +99,7 @@ for the installed books and leaves the rest waiting.
 | State                 | `MainActivity` shows                    | `PwsBackupAgent.onBackup`                       |
 |-----------------------|-----------------------------------------|-------------------------------------------------|
 | `Opening`             | an empty screen in the user's theme     | waits up to 20 s, then writes nothing           |
-| `Ready`               | the app                                 | writes the copy, if it has a record of the user |
+| `Ready`               | the app                                 | writes the copy, if it has a record of the user and nothing that waits was left out |
 | `Failed(reason, n)`   | why, "Try again", sometimes "Start afresh" | nothing: the copy in the cloud stays         |
 | `Broken(error)`       | throws it: no native library            | nothing                                         |
 
