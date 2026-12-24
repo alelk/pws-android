@@ -1,5 +1,7 @@
 package io.github.alelk.pws.database.support
 
+import android.database.Cursor
+import io.github.alelk.pws.database.LegacyKind
 import io.github.alelk.pws.database.MigrationDbSource
 import io.github.alelk.pws.database.getUserData
 import io.github.alelk.pws.domain.core.BibleRef
@@ -15,6 +17,7 @@ import io.github.alelk.pws.portable.backup.split
 import io.github.alelk.pws.portable.model.Backup
 import io.github.alelk.pws.portable.model.SongNumber
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -24,6 +27,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.LocalDateTime
+import kotlin.coroutines.cancellation.CancellationException
 import io.github.alelk.pws.domain.core.SongNumber as DomainSongNumber
 
 /**
@@ -211,10 +215,30 @@ class LegacyUserDataTest :
         }
       }
 
-      test("a record that cannot be read does not cost the others") {
+      test("a record that cannot be read does not cost the others, and is counted under its kind") {
         versionsWithTags { version ->
-          everyKind(version, bad = "PV3300#0").userData().backup.numbersByKind() shouldBe
-            KINDS.associateWith { setOf(number("PV3300#1"), number("PV800#3")) }
+          val userData = everyKind(version, bad = "PV3300#0").userData()
+          userData.backup.numbersByKind() shouldBe KINDS.associateWith { setOf(number("PV3300#1"), number("PV800#3")) }
+          userData.skipped shouldBe LegacyKind.entries.associateWith { 1 }
+          everyKind(version).userData().skipped shouldBe emptyMap()
+        }
+      }
+
+      test("a cancellation is not an unreadable record or kind, wherever it comes from") {
+        val thrown = CancellationException("left")
+        versionsWithTags { version ->
+          val old = everyKind(version)
+          val whileReading = listOf(old.withCursor { throw thrown }, old.withCursor { it.throwingAtRow(thrown) })
+          whileReading.map { it.reader() }.forEach { reader ->
+            val kinds = listOf<suspend (PwsDbDataProvider) -> Result<*>>(
+              { it.getBooks() },
+              { it.getFavorites() },
+              { it.getHistory() },
+              { it.getEditedSongs() },
+              { it.getTags() },
+            )
+            kinds.forEach { read -> shouldThrow<CancellationException> { read(reader) } }
+          }
         }
       }
 
@@ -281,6 +305,25 @@ private fun everyKind(version: Int, bad: String? = null, damagedTable: String? =
   )
 }
 
+/** The same database, whose cursors go through [change]. */
+private fun MigrationDbSource.withCursor(change: (Cursor) -> Cursor): MigrationDbSource = object : MigrationDbSource by this {
+  override fun query(
+    distinct: Boolean,
+    table: String,
+    columns: Array<String>,
+    selection: String?,
+    selectionArgs: Array<String>?,
+    groupBy: String?,
+    having: String?,
+    orderBy: String?,
+    limit: String?,
+  ): Cursor = change(this@withCursor.query(distinct, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit))
+}
+
+private fun Cursor.throwingAtRow(error: Exception): Cursor = object : Cursor by this {
+  override fun getColumnIndexOrThrow(columnName: String?): Int = throw error
+}
+
 private fun Backup.numbersByKind(): Map<String, Set<SongNumber>> = mapOf(
   "songs" to songs.orEmpty().map { it.number }.toSet(),
   "favorites" to favorites.orEmpty().toSet(),
@@ -303,7 +346,9 @@ private data class TagRecord(val name: String, val color: Color, val priority: I
 
 private suspend fun OldDatabase.tags() = userData().backup.tags.orEmpty().map { TagRecord(it.name, it.color, it.priority, it.predefined, it.songs) }
 
-/** [backup] is what could be read; [failure] is not null when a whole kind could not. */
-private class UserData(val backup: Backup, val failure: Throwable?)
+/** [backup] is what could be read, [skipped] how many records of a kind could not; [failure] is not null when a whole kind could not. */
+private class UserData(val backup: Backup, val skipped: Map<LegacyKind, Int>, val failure: Throwable?)
 
-private suspend fun MigrationDbSource.userData(): UserData = reader().getUserData().let { UserData(it.backup, it.failure) }
+private suspend fun MigrationDbSource.userData(): UserData = reader().getUserData().let { data ->
+  UserData(data.backup, data.skipped.mapValues { it.value.count }, data.failure)
+}

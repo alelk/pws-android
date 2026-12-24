@@ -21,6 +21,7 @@ import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 private val COMPLETE = LegacyMigrationOutcome.Result.COMPLETE
+private val PARTIAL = LegacyMigrationOutcome.Result.PARTIAL_RETRY
 private val FAILED = LegacyMigrationOutcome.Result.FAILED_RETRY
 private val GAVE_UP = LegacyMigrationOutcome.Result.FAILED_GAVE_UP
 private val EVERY_KIND = listOf("edited songs", "favorites", "history", "tags")
@@ -108,6 +109,40 @@ class LegacyRecordsHandOverTest :
           phone.prefs.onDisk.keys.shouldBeEmpty()
         }
       }
+    }
+
+    test("rows that cannot be parsed: the others are given, and it is reported how many of a kind were skipped") {
+      val phone = phone(DATABASE_WITH_BAD_ROWS)
+
+      val outcome = phone.launch().single()
+
+      assertSoftly {
+        outcome.result shouldBe PARTIAL
+        outcome.report shouldBe MigrationReport(skipped = 4)
+        phone.accepted.map { it.kinds() } shouldContainExactly listOf(EVERY_KIND)
+        phone.errors shouldContainExactly listOf(skippedRecords("edited_songs", 1), skippedRecords("tags", 2), skippedRecords("history", 1))
+        phone.quarantined.readText() shouldBe "old database"
+        phone.prefs.onDisk.keys.shouldBeEmpty()
+      }
+    }
+
+    test("the launch that reads the last kind does not say that all is here when an earlier one has skipped a record") {
+      val phone = phone(oldDatabase(damagedTable = "tags", history = listOf("PV800#3" to "25.02.2025 18:03")))
+      phone.launch().map { it.result } shouldContainExactly listOf(FAILED)
+      phone.old = oldDatabase()
+
+      val outcome = phone.launch().single()
+
+      outcome.result shouldBe PARTIAL
+      outcome.report?.skipped shouldBe 1
+      phone.errors shouldContainExactly listOf(skippedRecords("history", 1))
+      phone.prefs.onDisk.keys.shouldBeEmpty()
+    }
+
+    test("the pair: every row is read - nothing is reported") {
+      val phone = phone()
+      phone.launch().map { it.result to it.report?.skipped } shouldContainExactly listOf(COMPLETE to 0)
+      phone.errors.shouldBeEmpty()
     }
 
     test("a kind that can be read later comes alone: the user may have removed something of the others") {
@@ -211,14 +246,29 @@ class LegacyRecordsHandOverTest :
 
 private class Died : Error("the process was killed")
 
-private fun oldDatabase(damagedTable: String? = null) = OldDatabase(
+private fun oldDatabase(damagedTable: String? = null, history: List<Pair<String, String>> = listOf("PV3300#1" to "2025-02-25 18:03:02")) = OldDatabase(
   version = 12,
   songs = listOf(OldSong(listOf("PV3300#1"), isEdited = true), OldSong(listOf("PV800#3"))),
   favorites = listOf("PV800#3"),
-  history = listOf("PV3300#1" to "2025-02-25 18:03:02"),
+  history = history,
   tags = listOf(OldTag("custom-00001", "Мои любимые", songs = listOf("PV800#3"))),
   damagedTable = damagedTable,
 )
+
+/** Next to good records: an edit without a text, a view with another time format, a tag of two songs with a color that is none. */
+private val DATABASE_WITH_BAD_ROWS = OldDatabase(
+  version = 12,
+  songs = listOf(OldSong(listOf("PV3300#1"), isEdited = true), OldSong(listOf("PV3300#2"), lyric = " ", isEdited = true), OldSong(listOf("PV800#3"))),
+  favorites = listOf("PV800#3"),
+  history = listOf("PV3300#1" to "2025-02-25 18:03:02", "PV800#3" to "25.02.2025 18:03"),
+  tags = listOf(
+    OldTag("custom-00001", "Мои любимые", songs = listOf("PV800#3")),
+    OldTag("custom-00002", "Утренние", color = "зелёный", songs = listOf("PV3300#1", "PV3300#2")),
+  ),
+)
+
+private fun skippedRecords(kind: String, count: Int) =
+  "legacy_records_skipped" to mapOf("source" to "pws.3.0.0.db", "kind" to kind, "items_skipped" to "$count")
 
 private fun Backup.kinds(): List<String> =
   EVERY_KIND.zip(listOf(songs, favorites, history, tags)).filterNot { (_, records) -> records.isNullOrEmpty() }.map { it.first }
@@ -256,7 +306,7 @@ private class PhoneWithOldDatabase(private val dir: File, var old: OldDatabase) 
     return migrateLegacyFiles(listOf(file), prefs) { dbFile, handedOver ->
       PwsDb2xDataProvider(old).handOverUserData(dbFile.name, handedOver, telemetry, ::accept)
       afterHandOver()
-      MigrationReport()
+      MigrationReport(skipped = handedOver.skipped())
     }
   }
 

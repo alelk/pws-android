@@ -57,10 +57,19 @@ internal class DatabaseOpener<D : Any>(
     files.ensureDirectory()
     files.settle()
     val key = keys()
-    if (key is DatabaseKey.Ready) openWith(key.passphrase) else checkNotNull(key.refusal())
+    if (key is DatabaseKey.Ready) openWith(key) else checkNotNull(key.refusal())
   } catch (e: Exception) {
     DatabaseOpening.Failed(e.failure(), e)
   }.also { if (it is DatabaseOpening.Failed) Timber.e(it.cause, "the database did not open: ${it.reason}") }
+
+  /** A file that an older passphrase does not open is not unreadable: that would offer to start afresh, and the stored one may come back. */
+  @Suppress("TooGenericExceptionCaught") // like in attempt()
+  private fun openWith(key: DatabaseKey.Ready): DatabaseOpening<D> = try {
+    openWith(key.passphrase)
+  } catch (e: Exception) {
+    val refusal = key.insteadOf?.takeIf { e.failure() == DatabaseFailure.Unreadable }?.refusal() ?: throw e
+    refusal.also { it.cause.addSuppressed(e) }
+  }
 
   private fun openWith(passphrase: ByteArray): DatabaseOpening<D> {
     val database = makeDatabase(passphrase)

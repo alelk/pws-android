@@ -25,23 +25,33 @@ internal enum class LegacyKind(val id: String) {
   TAGS("tags"),
 }
 
-/** The user's records of an old database: [backup] has those of [kinds]; [failure] is why the others could not be read, null - they all are here. */
-internal class LegacyUserData(val backup: Backup, val kinds: Set<LegacyKind>, val failure: Throwable?)
+/** Records that are in an old database and cannot be read: how many, and what is wrong with the first of them. */
+internal class SkippedRecords(val count: Int, val cause: Throwable)
 
 /**
- * Reads the user's records of [kinds]. A kind that cannot be read costs only itself; one that an old version did not have is empty.
+ * The user's records of an old database: [backup] has those of [kinds], without the [skipped] ones; [failure] is why the other kinds could
+ * not be read, null - they all are here.
+ */
+internal class LegacyUserData(val backup: Backup, val kinds: Set<LegacyKind>, val skipped: Map<LegacyKind, SkippedRecords>, val failure: Throwable?)
+
+/**
+ * Reads the user's records of [kinds]. A kind that cannot be read costs only itself, and so does a record; a kind that an old version did not have
+ * is empty.
  *
  * Nothing is said about the books: a priority of an old database is, as a rule, the one the book was shipped with and not a choice of the user.
  */
 internal suspend fun PwsDbDataProvider.getUserData(kinds: Set<LegacyKind> = LegacyKind.entries.toSet()): LegacyUserData {
   val failures = mutableMapOf<LegacyKind, Throwable>()
-  suspend fun <T, R> read(kind: LegacyKind, get: suspend () -> Result<List<T>>, convert: (T) -> R): List<R>? {
+  val skipped = mutableMapOf<LegacyKind, SkippedRecords>()
+  suspend fun <T, R> read(kind: LegacyKind, get: suspend (onUnreadable: (Throwable) -> Unit) -> Result<List<T>>, convert: (T) -> R): List<R>? {
     if (kind !in kinds) return null
-    val records = get().getOrElse { error ->
+    val unreadable = mutableListOf<Throwable>()
+    val records = get(unreadable::add).getOrElse { error ->
       if (error !is Exception || error is CancellationException) throw error
       failures[kind] = error
       return null
     }
+    if (unreadable.isNotEmpty()) skipped[kind] = SkippedRecords(unreadable.size, unreadable.first())
     return records.distinct().map(convert).ifEmpty { null }
   }
 
@@ -52,12 +62,15 @@ internal suspend fun PwsDbDataProvider.getUserData(kinds: Set<LegacyKind> = Lega
     tags = read(LegacyKind.TAGS, ::getTags, OldTag::toPortable)?.sortedBy { it.predefined },
     history = read(LegacyKind.HISTORY, ::getHistory, HistoryItem::toPortable),
   )
-  return LegacyUserData(backup, kinds - failures.keys, failures.values.firstOrNull())
+  return LegacyUserData(backup, kinds - failures.keys, skipped, failures.values.firstOrNull())
 }
 
 /**
  * Gives the user's records of an old database to [accept], which keeps them until their books are installed; after that they are in
  * [handedOver]. Kinds that are there already are not given again: by now the user may have removed something of them.
+ *
+ * A record that cannot be read does not keep its kind back: no later launch would read it either, and the file stays in quarantine. It is
+ * counted in [HandedOverKinds.skipped] and reported.
  *
  * Throws when a kind could not be read - the others have been handed over by then - and [RecordsNotAcceptedException].
  *
@@ -77,7 +90,11 @@ internal suspend fun PwsDbDataProvider.handOverUserData(
       throw RecordsNotAcceptedException(it)
     }
   }
-  handedOver.add(userData.kinds)
+  handedOver.add(userData.kinds, skipped = userData.skipped.values.sumOf { it.count })
+  userData.skipped.forEach { (kind, records) ->
+    val attributes = mapOf(TelemetryAttr.SOURCE to sourceName, TelemetryAttr.KIND to kind.id, TelemetryAttr.ITEMS_SKIPPED to "${records.count}")
+    telemetry.recordError(records.cause, "legacy_records_skipped", attributes)
+  }
   userData.failure?.let { throw it }
   return userData.backup
 }
@@ -91,21 +108,27 @@ internal class RecordsNotAcceptedException(cause: Throwable) : IOException("the 
  */
 internal class HandedOverKinds(private val prefs: SharedPreferences, dbName: String) {
   private val key = "handed-over:$dbName"
+  private val skippedKey = "skipped:$dbName"
 
   fun get(): Set<LegacyKind> {
     val ids = prefs.getString(key, null).orEmpty().split(',')
     return LegacyKind.entries.filterTo(mutableSetOf()) { it.id in ids }
   }
 
+  /** How many records of these kinds could not be read, in all launches: the one that hands over the last kind must not say that all is here. */
+  fun skipped(): Int = prefs.getInt(skippedKey, 0)
+
   /** `commit()`: the records get into the database in this very launch, and the user may remove one at once. */
-  fun add(kinds: Set<LegacyKind>) {
-    prefs.edit().putString(key, (get() + kinds).joinToString(",") { it.id }).commit()
+  fun add(kinds: Set<LegacyKind>, skipped: Int = 0) {
+    val edit = prefs.edit().putString(key, (get() + kinds).joinToString(",") { it.id })
+    if (skipped > 0) edit.putInt(skippedKey, skipped() + skipped)
+    edit.commit()
   }
 
   fun areAll(): Boolean = get().size == LegacyKind.entries.size
 
   fun forget() {
-    prefs.edit().remove(key).commit()
+    prefs.edit().remove(key).remove(skippedKey).commit()
   }
 }
 

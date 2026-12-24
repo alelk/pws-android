@@ -41,7 +41,7 @@ class LegacyAttemptsAndQuarantineTest :
         }
       }
 
-      fun attempts() = prefs.apply { restart() }.getInt("attempts:pws.3.0.0.db", 0)
+      fun attempts() = prefs.apply { restart() }.getInt("attempts-v2:pws.3.0.0.db", 0)
     }
 
     test("a full disk is not an attempt, whatever it is wrapped in: the file stays however many launches it takes") {
@@ -83,6 +83,16 @@ class LegacyAttemptsAndQuarantineTest :
         phone.prefs.onDisk.keys.shouldBeEmpty()
       }
       phone.launch().shouldBeEmpty()
+    }
+
+    test("what 3.8.1 has counted is not an attempt of this version: it counted the runs that had left records without a song, too") {
+      val phone = Phone(tempdir())
+      phone.prefs.edit().putInt("attempts:pws.3.0.0.db", LEGACY_MAX_ATTEMPTS - 1).commit()
+
+      repeat(LEGACY_MAX_ATTEMPTS - 1) { shouldThrow<OutOfMemoryError> { phone.launch { throw OutOfMemoryError("killed") } } }
+
+      phone.launch().map { it.result to it.attempt } shouldContainExactly listOf(COMPLETE to LEGACY_MAX_ATTEMPTS)
+      phone.runs shouldBe LEGACY_MAX_ATTEMPTS
     }
 
     test("a database in quarantine is never replaced: the next one of the same name goes next to it, with its own side files") {

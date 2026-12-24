@@ -59,7 +59,11 @@ internal interface LegacyKeyStorage {
 
 /** The answer to "what is the passphrase of the database". */
 internal sealed interface DatabaseKey {
-  class Ready(val passphrase: ByteArray) : DatabaseKey
+  /**
+   * [insteadOf]: the stored passphrase is out of reach now, and this older one is there to try. When it does not open the database, the
+   * answer is [insteadOf]: nothing is known to be wrong with the file.
+   */
+  class Ready(val passphrase: ByteArray, val insteadOf: Unavailable? = null) : DatabaseKey
 
   /** There is a database, and its passphrase will not come back. */
   class Lost(val cause: Exception) : DatabaseKey
@@ -70,6 +74,8 @@ internal sealed interface DatabaseKey {
    */
   class Unavailable(val cause: Exception) : DatabaseKey
 }
+
+internal class KeyNotFoundException : UnrecoverableKeyException("Keystore has no key of the stored passphrase")
 
 internal class PassphraseNotSavedException : IOException("the encrypted passphrase did not get to the disk")
 
@@ -106,6 +112,7 @@ internal class DatabaseKeys(
       !databaseExists() -> withoutDatabase()
       stored == null -> withNothingStored()
       stored is DatabaseKey.Lost -> rescuedByLegacy(stored)
+      stored is DatabaseKey.Unavailable && stored.cause is KeyNotFoundException -> legacyInsteadOf(stored)
       else -> stored
     }
   }
@@ -157,7 +164,7 @@ internal class DatabaseKeys(
   @Suppress("TooGenericExceptionCaught") // Keystore throws checked and unchecked exceptions alike
   private fun tryToDecrypt(stored: EncryptedPassphrase): DatabaseKey = try {
     vault.find(stored.alias)?.let { DatabaseKey.Ready(it.decrypt(stored.encrypted)) }
-      ?: DatabaseKey.Unavailable(UnrecoverableKeyException("Keystore has no key of the stored passphrase"))
+      ?: DatabaseKey.Unavailable(KeyNotFoundException())
   } catch (e: AEADBadTagException) {
     DatabaseKey.Lost(e)
   } catch (e: KeyPermanentlyInvalidatedException) {
@@ -194,6 +201,10 @@ internal class DatabaseKeys(
     // it may be read later: not the time to offer "start afresh"
     is LegacyPassphrase.Unreadable -> DatabaseKey.Unavailable(legacy.cause)
   }
+
+  /** The key may be gone for good or come back, so v1 is only given and never stored: the stored passphrase stays the present one. */
+  private fun legacyInsteadOf(stored: DatabaseKey.Unavailable): DatabaseKey =
+    (legacyPassphrase() as? LegacyPassphrase.Readable)?.let { DatabaseKey.Ready(it.passphrase, insteadOf = stored) } ?: stored
 
   @Suppress("TooGenericExceptionCaught") // Keystore throws checked and unchecked exceptions alike
   private fun save(passphrase: ByteArray): DatabaseKey = try {

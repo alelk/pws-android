@@ -98,7 +98,8 @@ Validate inputs
 - На первом запуске `SeedBooksFromAssetsUseCase` импортирует бандлы, помечая книги
   `source = ASSET` → **неснимаемые** (built-in). Идемпотентность — по имени файла (содержит версию),
   так что новый APK с новой версией бандла до-импортируется автоматически, сохраняя правки
-  пользователя.
+  пользователя. Бандл старее установленного издания (пользователь обновил сборник из каталога) не импортируется: песни, которые есть
+  только в новом издании, пропали бы вместе с избранным и историей (`SeedOlderEditionTest`).
 
 **Требования к сборке:**
 
@@ -243,7 +244,7 @@ base64 release.jks | xclip -selection clipboard
 | Сигнал                                                                    | Норма                                                                                 | Тревога                                                                                       |
 |---------------------------------------------------------------------------|---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | crash-free users                                                          | как у ru-сборки                                                                       | заметно ниже                                                                                  |
-| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `failed_*`; non-fatal `legacy_migration_gave_up`, `legacy_records_not_accepted` |
+| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `failed_*`; non-fatal `legacy_migration_gave_up`, `legacy_records_not_accepted`, `legacy_records_skipped` |
 | `entitlement_resolved`                                                    | доли `lifetime` / `subscription` ≠ 0 и сопоставимы с числом покупок в консоли RuStore | `lifetime`+`subscription` ≈ 0                                                                 |
 | non-fatal `entitlement_read_failed` / `entitlement_bad_subscription_date` | единичные                                                                             | массово                                                                                       |
 | non-fatal `entitlement_unknown_timeout`                                   | нет                                                                                   | есть                                                                                          |

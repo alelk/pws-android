@@ -117,7 +117,7 @@ class LegacyBooksInstallationTest :
       listOf(CancellationException("left"), OutOfMemoryError("no memory")).forEach { thrown ->
         withClue(thrown.toString()) {
           val file = File(tempdir(), "pws.3.0.0.db").apply { writeText("favorites") }
-          val attempts = FakePreferences().apply { edit().putInt("attempts:pws.3.0.0.db", LEGACY_MAX_ATTEMPTS - 1).commit() }
+          val attempts = FakePreferences().apply { edit().putInt("attempts-v2:pws.3.0.0.db", LEGACY_MAX_ATTEMPTS - 1).commit() }
 
           shouldThrow<Throwable> { migrateLegacyFile(file, attempts) { throw thrown } } shouldBe thrown
           file.exists() shouldBe true

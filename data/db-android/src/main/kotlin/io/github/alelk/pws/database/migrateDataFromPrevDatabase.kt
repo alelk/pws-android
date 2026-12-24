@@ -44,7 +44,9 @@ internal const val LEGACY_QUARANTINE_DIR = "legacy-migrated"
 internal const val LEGACY_MAX_ATTEMPTS = 5
 
 private const val PREFS_NAME = "pws_legacy_migration"
-private fun attemptsKey(dbName: String) = "attempts:$dbName"
+
+/** Not `attempts:<name>`: versions up to 3.8.1 count under it the runs that have left some records without a song, too. */
+private fun attemptsKey(dbName: String) = "attempts-v2:$dbName"
 
 /** How many records of one kind the legacy database had, and how many of them have their song in the current one. */
 data class MigrationCount(val found: Int, val migrated: Int) {
@@ -55,19 +57,20 @@ data class MigrationCount(val found: Int, val migrated: Int) {
   }
 }
 
-/** Per-kind outcome of one [migrateDataTo] run. Counts only — never content. */
+/** Per-kind outcome of one [migrateDataTo] run. Counts only — never content. [skipped] records of the database could not be read, in this run or before. */
 data class MigrationReport(
   val favorites: MigrationCount = MigrationCount.EMPTY,
   val history: MigrationCount = MigrationCount.EMPTY,
   val editedSongs: MigrationCount = MigrationCount.EMPTY,
   val tags: MigrationCount = MigrationCount.EMPTY,
+  val skipped: Int = 0,
 ) {
-  val found: Int get() = favorites.found + history.found + editedSongs.found + tags.found
+  val found: Int get() = favorites.found + history.found + editedSongs.found + tags.found + skipped
   val migrated: Int get() = favorites.migrated + history.migrated + editedSongs.migrated + tags.migrated
 
-  /** Every legacy record has its song in the current database. */
+  /** Every legacy record was read and has its song in the current database. */
   val isComplete: Boolean
-    get() = favorites.isComplete && history.isComplete && editedSongs.isComplete && tags.isComplete
+    get() = skipped == 0 && favorites.isComplete && history.isComplete && editedSongs.isComplete && tags.isComplete
 }
 
 /** What happened to one legacy database file during a migration run. */
@@ -90,8 +93,8 @@ data class LegacyMigrationOutcome(
     COMPLETE("complete"),
 
     /**
-     * Some records have no song here: they wait for their books in the pending restore, and the file was moved to quarantine. The id is
-     * older than that way of waiting.
+     * Some records have no song here: they wait for their books in the pending restore. Or some could not be read, see
+     * [MigrationReport.skipped]. The file was moved to quarantine either way. The id is older than that way of waiting.
      */
     PARTIAL_RETRY("partial_retry"),
 
@@ -311,11 +314,11 @@ internal suspend fun MigrationDbSource.migrateDataTo(
   }
   val records = dataProvider.handOverUserData(sourceName, handedOver, telemetry, accept)
   // Last: if the count fails, the records are safe, and the next launch only moves the file away.
-  currentDatabase.reportOf(records)
+  currentDatabase.reportOf(records, handedOver.skipped())
 }
 
 /** How many of [records] have their song here. An edited song is counted under each of its numbers, a tag as its songs. */
-private suspend fun PwsDatabase.reportOf(records: Backup): MigrationReport {
+private suspend fun PwsDatabase.reportOf(records: Backup, skipped: Int): MigrationReport {
   val favorites = records.favorites.orEmpty()
   val history = records.history.orEmpty().map { it.songNumber }
   val songs = records.songs.orEmpty().map { it.number }
@@ -325,7 +328,7 @@ private suspend fun PwsDatabase.reportOf(records: Backup): MigrationReport {
     numbers.distinct().chunked(NUMBERS_IN_QUERY).flatMap { songNumberDao().getByBookIdAndSongNumbers(bookId, it) }
   }.mapTo(HashSet()) { SongNumber(it.bookId, it.number) }
   fun count(numbers: List<SongNumber>) = MigrationCount(found = numbers.size, migrated = numbers.count { it in present })
-  return MigrationReport(favorites = count(favorites), history = count(history), editedSongs = count(songs), tags = count(tags))
+  return MigrationReport(favorites = count(favorites), history = count(history), editedSongs = count(songs), tags = count(tags), skipped = skipped)
 }
 
 private const val NUMBERS_IN_QUERY = 500

@@ -101,7 +101,7 @@ class LegacyQuarantineRecheckTest :
     test("it went to quarantine without having been read: it is looked at") {
       val phone = PhoneWithQuarantine(tempdir())
       val file = File(phone.dir, NAME).apply { writeText("$OLDER\nrecords") }
-      phone.prefs.edit().putInt("attempts:$NAME", LEGACY_MAX_ATTEMPTS).commit()
+      phone.prefs.edit().putInt("attempts-v2:$NAME", LEGACY_MAX_ATTEMPTS).commit()
       phone.migrateInPlace(file).map { it.result } shouldContainExactly listOf(LegacyMigrationOutcome.Result.FAILED_GAVE_UP)
       phone.accepted.shouldBeEmpty()
 

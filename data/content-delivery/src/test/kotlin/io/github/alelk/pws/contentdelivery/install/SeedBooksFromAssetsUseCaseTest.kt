@@ -12,6 +12,7 @@ import io.github.alelk.pws.contentdelivery.installedBookRepository
 import io.github.alelk.pws.contentdelivery.portableBook
 import io.github.alelk.pws.contentdelivery.portableSong
 import io.github.alelk.pws.database.PwsDatabase
+import io.github.alelk.pws.database.favorite.FavoriteEntity
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
 import io.github.alelk.pws.domain.core.Version
 import io.github.alelk.pws.domain.core.ids.BookId
@@ -47,7 +48,8 @@ class SeedBooksFromAssetsUseCaseTest :
         version = Arb.constant(version),
         lyric = Arb.constant(lyric),
       ).next(rs)
-      val bundle = Arb.bookBundle(book = Arb.portableBook(id = Arb.constant(book)), songs = Arb.constant(listOf(song))).next(rs)
+      val edition = Arb.portableBook(id = Arb.constant(book), version = Arb.constant(version))
+      val bundle = Arb.bookBundle(book = edition, songs = Arb.constant(listOf(song))).next(rs)
       return BundleSerializer.encodeGzip(bundle)
     }
 
@@ -112,6 +114,22 @@ class SeedBooksFromAssetsUseCaseTest :
 
           db.songDao().getById(SongId(1L)).shouldNotBeNull().lyric shouldBe "v2"
           db.installedBookDao().getByBookId(book).shouldNotBeNull().source shouldBe BookInstallSource.ASSET
+        }
+      }
+    }
+
+    feature("an APK update with an edition older than the installed one") {
+      scenario("does not take away a favorite on a song that only the installed edition has") {
+        withDb { db ->
+          val book = BookId.parse("Book-1")
+          val fromCatalog = BundleSerializer.decodeBookAuto(bundleBytes(book, songId = 2L, number = 2, version = Version(3, 1)))
+          bookImporter(db).import(fromCatalog)
+          db.favoriteDao().insert(FavoriteEntity(position = 1, bookId = book, songId = SongId(2L)))
+
+          seeder(db).seedBundles(listOf("Book-1-debug-3.0.book.yaml.gz.enc")) { bundleBytes(book, version = Version(3, 0)) }
+
+          db.favoriteDao().count() shouldBe 1
+          db.installedBookDao().getByBookId(book).shouldNotBeNull().bundleVersion shouldBe Version(3, 1)
         }
       }
     }

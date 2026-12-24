@@ -50,6 +50,7 @@ there is no `pws.db`** (an empty file is no database). A stored passphrase that 
 | Stored passphrase               | With a database                                                                    | Without one                                      |
 |---------------------------------|------------------------------------------------------------------------------------|--------------------------------------------------|
 | refused for good, or damaged    | v1 if it is readable, nothing is written; v1 there and not readable — **unavailable**; no v1 — **lost** | v1 if it is readable, else a new one; saved |
+| Keystore has no such key        | v1 if it is readable, nothing is written, and if it does not open the database — **unavailable**; else **unavailable** | the same as above |
 | any other error, 3 attempts     | **unavailable**                                                                    | the same as above                                |
 | none                            | v1 if it is readable, saved if possible; v1 there and not readable — **unavailable**; no v1 — **lost** | the same as above          |
 | the file was not read           | v1 if it is readable, nothing is written; else **unavailable**                     | the same as above                                |
@@ -57,7 +58,7 @@ there is no `pws.db`** (an empty file is no database). A stored passphrase that 
 Without a database, a new passphrase or v1 that could not be saved is not used: **unavailable**.
 
 "Refused for good" is `AEADBadTagException` and `KeyPermanentlyInvalidatedException`; "no such key" is not, Android says so
-after any error of Keystore. *Lost* and *unavailable* change nothing on the phone; the app shows "Your data could not be opened" with
+after any error of Keystore: the stored passphrase stays the present one and is used again when its key is back. *Lost* and *unavailable* change nothing on the phone; the app shows "Your data could not be opened" with
 "Try again" instead of its screens, and offers "Start afresh" (below).
 
 A passphrase that gives way to another one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
@@ -131,7 +132,7 @@ that opens without a key is carried.
 | sharedpref | `SecureLocalUserId.xml` `SecureLocalUserId.xml.bak` | RuStore Pay SDK: a user id, encrypted with a Keystore key of its own | by the SDK | excluded |
 | sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; a database without a single one is seeded again whatever it says | yes, with the database | excluded |
 | sharedpref | `pws_database_open.xml` | launches in a row on which the user saw that the database had not opened | yes | yes |
-| sharedpref | `pws_legacy_migration.xml` `pws_legacy_migration.xml.bak` | the migration of older databases: attempts; which records of a database are already in `pws.db` or in the pending restore; which databases in quarantine have been looked at; which waits have been reported. On another phone the records are not there, and the file must be read whole | no: without it an old database in quarantine could bring back what the user has removed | excluded |
+| sharedpref | `pws_legacy_migration.xml` `pws_legacy_migration.xml.bak` | the migration of older databases: attempts; which records of a database are already in `pws.db` or in the pending restore, and how many could not be read; which databases in quarantine have been looked at; which waits have been reported. On another phone the records are not there, and the file must be read whole | no: without it an old database in quarantine could bring back what the user has removed | excluded |
 | sharedpref | `pws_donation.xml` | when the user was asked for a donation | yes | yes |
 | sharedpref | `pws_telemetry.xml` | the user's answer about telemetry | no | yes |
 | sharedpref | `pws_catalog_source.xml` | which mirror of the book catalog answered | yes | yes |
@@ -179,9 +180,13 @@ migration runs at startup, before anything installs books:
 |---|---|
 | the disk is full, in 1 or 2 | the file stays, no attempt is counted, the next launch tries again |
 | the file does not open, a kind of records cannot be read | the other kinds go on to 2, once; the file stays; after 5 attempts it goes to `legacy-migrated/` |
+| a record cannot be read (a blank text, an unknown color or time format) | the others go on to 2, the file goes on to 3; the number of such records is reported by kind (`legacy_records_skipped`), and the result is not `complete` |
 | the process dies at every attempt | the sixth launch moves the file to `legacy-migrated/` without reading it |
 | 3 | `pws_legacy_migration` remembers that the records have been handed over; later launches only try to move the file |
 | the process dies before 3 | the next launch does 2 again: nothing has been applied yet, so nothing removed comes back |
+
+Attempts are counted under `attempts-v2:<name>`. Versions up to 3.8.1 counted under `attempts:<name>` also the runs that had left some
+records without a song; that number is not read.
 
 ### Encrypted databases that were given up unread
 
@@ -200,4 +205,4 @@ hand and removed: the app does not know what the unread file holds.
 
 ---
 
-Last reviewed: 2026-12-24 (user data safety, stage 23.1)
+Last reviewed: 2026-12-24 (user data safety, stage 23.2)

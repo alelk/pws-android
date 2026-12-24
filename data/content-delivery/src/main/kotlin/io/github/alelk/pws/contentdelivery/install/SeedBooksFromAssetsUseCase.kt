@@ -29,7 +29,9 @@ import timber.log.Timber
  * [android.content.SharedPreferences]; it is therefore not re-imported on every launch, yet an APK
  * update that ships a **newer** bundle (new version → new file name) is picked up automatically.
  * A database without a single built-in is a new one, and everything is imported into it again ([seededHere]).
- * The importer itself preserves user edits and skips non-newer songs, so re-import is safe.
+ * The importer itself preserves user edits and skips non-newer songs, so re-import is safe. It does make the songs of a book those of the
+ * bundle, so an edition older than the installed one is left out: the songs that only the newer one has would go, and with them the user's
+ * favorites and history. That book stays as it is, removable if it was; the bundle is marked like an imported one.
  */
 class SeedBooksFromAssetsUseCase(
   private val context: Context,
@@ -76,8 +78,13 @@ class SeedBooksFromAssetsUseCase(
         // decodeBookAuto auto-detects encrypted vs plain-gzip — works for both release
         // (.enc, encrypted with the release key) and debug/localSeed bundles.
         val bundle = BundleSerializer.decodeBookAuto(readBytes(name), key)
-        importer.import(bundle, source = BookInstallSource.ASSET)
-        Timber.i("Seeded built-in book ${bundle.book.id} from asset $name")
+        val installed = installedBooks.getByBookId(bundle.book.id)?.bundleVersion
+        if (installed != null && installed > bundle.book.version) {
+          Timber.i("Asset $name is older than the installed edition $installed of ${bundle.book.id}, left out")
+        } else {
+          importer.import(bundle, source = BookInstallSource.ASSET)
+          Timber.i("Seeded built-in book ${bundle.book.id} from asset $name")
+        }
       }.onSuccess {
         seeded += name
       }.onFailure {

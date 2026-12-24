@@ -62,7 +62,7 @@ class LegacyMigrationGateTest :
         }
         override fun setUserProperty(key: String, value: String?) = Unit
       }
-      val report = MigrationReport(favorites = MigrationCount(4, 2), history = MigrationCount(5, 5))
+      val report = MigrationReport(favorites = MigrationCount(4, 2), history = MigrationCount(5, 5), skipped = 3)
       telemetry.reportLegacyMigration(
         listOf(
           LegacyMigrationOutcome("pws.2.3.0.db", LegacyMigrationOutcome.Result.PARTIAL_RETRY, report, attempt = 1, durationMs = 120),
@@ -74,8 +74,9 @@ class LegacyMigrationGateTest :
         "legacy_migration" to mapOf(
           "source" to "pws.2.3.0.db",
           "result" to "partial_retry",
-          "items_found" to 9,
+          "items_found" to 12,
           "items_migrated" to 7,
+          "items_skipped" to 3,
           "attempt" to 1,
           "duration_ms" to 120L,
         ),
@@ -84,6 +85,7 @@ class LegacyMigrationGateTest :
           "result" to "failed_gave_up",
           "items_found" to null,
           "items_migrated" to null,
+          "items_skipped" to null,
           "attempt" to 5,
           "duration_ms" to 7L,
         ),
@@ -92,6 +94,7 @@ class LegacyMigrationGateTest :
           "result" to "waiting_for_key",
           "items_found" to null,
           "items_migrated" to null,
+          "items_skipped" to null,
           "attempt" to 0,
           "duration_ms" to 3L,
         ),

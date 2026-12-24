@@ -13,6 +13,7 @@ import io.github.alelk.pws.database.security.Keystore
 import io.github.alelk.pws.database.security.STORED_PASSPHRASE
 import io.github.alelk.pws.database.security.Stored
 import io.github.alelk.pws.database.security.V1
+import io.github.alelk.pws.database.security.V1_PASSPHRASE
 import io.github.alelk.pws.database.security.withoutConstructor
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
@@ -51,7 +52,7 @@ class DatabaseOpenerTest :
       }
 
       test("two calls at the same time open it once") {
-        val phone = Phone(tempdir(), openingTakesMs = 100)
+        val phone = Phone(tempdir()).apply { openingTakesMs = 100 }
         val start = CountDownLatch(1)
         val seen = arrayOfNulls<Seen>(2)
         val callers = seen.indices.map { i ->
@@ -122,6 +123,40 @@ class DatabaseOpenerTest :
             }
           }
         }
+      }
+
+      test("Keystore has no key of the stored passphrase, and the older one opens the database: it is open, nothing is written") {
+        val phone = Phone(tempdir(), keystore = Keystore.HasNoKey, v1 = V1.Readable).apply { encryptWith(V1_PASSPHRASE) }
+        val before = phone.files() to phone.installation.snapshot()
+        repeat(2) {
+          phone.launch().shouldBeInstanceOf<Seen.Opened>()
+          phone.opener.opened?.passphrase?.decodeToString() shouldBe V1_PASSPHRASE
+          phone.files() to phone.installation.snapshot() shouldBe before
+          phone.restart()
+        }
+      }
+
+      test("and the older one is not that of the database: the stored one may come back, so this is not a file that cannot be read") {
+        val phone = Phone(tempdir(), keystore = Keystore.HasNoKey, v1 = V1.Readable, failures = 3)
+        val before = phone.files() to phone.installation.snapshot()
+
+        phone.launch() shouldBe Seen.Failed(Reason.KeyUnavailable)
+
+        phone.made.map { it.passphrase to it.isClosed } shouldBe listOf(V1_PASSPHRASE to true)
+        phone.files() to phone.installation.snapshot() shouldBe before
+        phone.restart()
+        phone.launch().shouldBeInstanceOf<Seen.Opened>().database.passphrase shouldBe STORED_PASSPHRASE
+      }
+
+      test("the pair: the stored passphrase is lost for good, and the older one opens nothing: the file cannot be read") {
+        val phone = Phone(tempdir(), keystore = Keystore.HasAnotherKey, v1 = V1.Readable)
+        phone.launch() shouldBe Seen.Failed(Reason.Unreadable)
+      }
+
+      test("the older passphrase opens the database, and the disk is full: no space") {
+        val phone = Phone(tempdir(), keystore = Keystore.HasNoKey, v1 = V1.Readable).apply { encryptWith(V1_PASSPHRASE) }
+        phone.failsToAnswer = withoutConstructor<SQLiteFullException>()
+        phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
       }
 
       test("a clean install with a full disk: no space, and no database with a passphrase nobody has kept") {
@@ -420,12 +455,14 @@ private class Phone(
   stored: Stored = Stored.Encrypted,
   keystore: Keystore = Keystore.Works,
   hasDatabase: Boolean = true,
-  private val openingTakesMs: Long = 0,
+  v1: V1 = V1.None,
+  failures: Int = Int.MAX_VALUE,
 ) {
   val databases = File(dir, "databases").apply { mkdirs() }
   val main = File(databases, "pws.db")
-  val installation = Installation(hasDatabase, stored, V1.None, keystore, databaseExists = DatabaseFiles(main)::exists)
+  val installation = Installation(hasDatabase, stored, v1, keystore, failures, databaseExists = DatabaseFiles(main)::exists)
   val made = mutableListOf<FakeDatabase>()
+  var openingTakesMs: Long = 0
   var failsToBeMade: Throwable? = null
   var failsToAnswer: Throwable? = null
   var failsToClose: Throwable? = null
@@ -445,6 +482,9 @@ private class Phone(
     installation.storage.restart()
     opener = newOpener()
   }
+
+  /** Only [passphrase] opens the database. */
+  fun encryptWith(passphrase: String) = main.writeText("$passphrase\n${main.readText().substringAfter('\n')}")
 
   /** No passphrase opens the file any more. */
   fun damage() = main.writeText("damaged\n${main.readText()}")

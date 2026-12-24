@@ -37,6 +37,7 @@ internal fun Telemetry.reportLegacyMigration(outcomes: List<LegacyMigrationOutco
         TelemetryAttr.RESULT to outcome.result.id,
         TelemetryAttr.ITEMS_FOUND to outcome.report?.found,
         TelemetryAttr.ITEMS_MIGRATED to outcome.report?.migrated,
+        TelemetryAttr.ITEMS_SKIPPED to outcome.report?.skipped,
         TelemetryAttr.ATTEMPT to outcome.attempt,
         TelemetryAttr.DURATION_MS to outcome.durationMs,
       ),

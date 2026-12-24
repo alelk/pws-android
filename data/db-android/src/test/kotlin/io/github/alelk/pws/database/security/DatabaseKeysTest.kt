@@ -283,8 +283,31 @@ class DatabaseKeysTest :
         }
       }
 
-      test("the pair: the stored value may still come back - v1 does not take its place") {
-        PASSING_ERRORS.forEach { Installation(true, Stored.Encrypted, V1.Readable, it).askForPassphrase() shouldBe Answer.Unavailable }
+      test("Keystore has no key of the stored value, v1 is readable: v1 is given, nothing is written, and the stored value is back with its key") {
+        val phone = Installation(true, Stored.Encrypted, V1.Readable, Keystore.HasNoKey, failures = 3)
+        val before = phone.snapshot()
+        phone.askForPassphrase() shouldBe Answer.Ready(V1_PASSPHRASE)
+        phone.snapshot() shouldBe before
+        phone.askAfterRestart() shouldBe Answer.Ready(STORED_PASSPHRASE)
+      }
+
+      test("Keystore has no key of the stored value, v1 is not there or cannot be read: unavailable, and nothing is written") {
+        assertSoftly {
+          listOf(V1.None, V1.Throws, V1.Hidden).forEach { v1 ->
+            val phone = Installation(true, Stored.Encrypted, v1, Keystore.HasNoKey)
+            val before = phone.snapshot()
+            withClue(phone) {
+              phone.askForPassphrase() shouldBe Answer.Unavailable
+              phone.snapshot() shouldBe before
+            }
+          }
+        }
+      }
+
+      test("the pair: Keystore did not answer whether the key is there - v1 does not take the place of the stored value") {
+        val noAnswer = PASSING_ERRORS - Keystore.HasNoKey
+        noAnswer.size shouldBe 3
+        noAnswer.forEach { Installation(true, Stored.Encrypted, V1.Readable, it).askForPassphrase() shouldBe Answer.Unavailable }
       }
 
       test("nothing stored, and it cannot be saved: it is given all the same, and saved when it can be") {

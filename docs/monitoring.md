@@ -78,15 +78,17 @@ RuStore (plan 2026-09-29):
 - `entitlement_resolved` — один раз за процесс: `kind` (`lifetime` / `subscription` / `expired` /
   `none` / `read_failed`), `source=legacy_rustore`. Без дат и идентификаторов покупок.
 - `legacy_migration` — перенос данных из старой БД: `source` (имя файла), `result`
-  (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле, повтора нет;
+  (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле или не прочиталась
+  (`items_skipped` > 0), повтора нет;
   `failed_retry` — файл не открылся, не прочитался вид записей, записи не удалось отложить или нет места на диске: в последних
   двух случаях `attempt` = 0, попытка не считается; `failed_gave_up` — пятая засчитанная попытка тоже не удалась, или ни один из
   пяти запусков не дошёл до конца: тогда файл уходит в карантин без шестого; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
   `source` вида `legacy-migrated/pws.3.2.3.db` — база, возвращённая из карантина (K1: не открывалась нынешним ключом, открылась
   старым; `failed_retry` у неё — повтор в следующей версии приложения),
-  `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
+  `items_found`, `items_migrated`, `items_skipped`, `attempt`, `duration_ms`. Только числа. `items_skipped` — записи, которые не удалось
+  прочитать, за все запуски; в `items_found` они входят.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
-  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
+  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_records_skipped` (в старой базе есть записи, которые не прочитались: `source` — имя файла, `kind` — вид записей, `items_skipped` — сколько; остальные перенесены), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
   `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым).
 

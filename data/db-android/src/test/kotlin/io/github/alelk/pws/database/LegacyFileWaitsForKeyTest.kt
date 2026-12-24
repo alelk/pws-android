@@ -53,7 +53,7 @@ class LegacyFileWaitsForKeyTest :
         outcomes.map { it.result }.toSet() shouldBe setOf(WAITING)
         outcomes.map { it.attempt }.toSet() shouldBe setOf(0)
         outcomes.forEach { it.cause shouldNotBe null }
-        phone.attempts.getInt("attempts:pws.3.2.3.db", 0) shouldBe 0
+        phone.attempts.getInt("attempts-v2:pws.3.2.3.db", 0) shouldBe 0
         phone.file.exists() shouldBe true
 
         phone.installation.storage.v1 = V1.Readable
@@ -77,9 +77,9 @@ class LegacyFileWaitsForKeyTest :
 
     test("attempts that were counted before are neither lost nor used up by waiting") {
       val phone = Phone(V1.Throws)
-      phone.attempts.edit().putInt("attempts:pws.3.2.3.db", LEGACY_MAX_ATTEMPTS - 1).commit()
+      phone.attempts.edit().putInt("attempts-v2:pws.3.2.3.db", LEGACY_MAX_ATTEMPTS - 1).commit()
       repeat(2) { phone.launch().result shouldBe WAITING }
-      phone.attempts.getInt("attempts:pws.3.2.3.db", 0) shouldBe LEGACY_MAX_ATTEMPTS - 1
+      phone.attempts.getInt("attempts-v2:pws.3.2.3.db", 0) shouldBe LEGACY_MAX_ATTEMPTS - 1
     }
 
     test("the present passphrase is tried first, and v1 only when it does not fit") {

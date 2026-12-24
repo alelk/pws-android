@@ -4,6 +4,7 @@ import androidx.core.database.getStringOrNull
 import io.github.alelk.pws.database.MigrationDbSource
 import io.github.alelk.pws.database.book.BookEntity
 import io.github.alelk.pws.database.bookstatistic.BookStatisticEntity
+import io.github.alelk.pws.database.catchingFailure
 import io.github.alelk.pws.database.installed_book.InstalledBookEntity
 import io.github.alelk.pws.database.song.SongEntity
 import io.github.alelk.pws.database.song_number.SongNumberEntity
@@ -29,7 +30,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
 
   override val dbVersions: IntRange = 1..10
 
-  override suspend fun getBooks(): Result<List<BookMigrationData>> = runCatching {
+  override suspend fun getBooks(): Result<List<BookMigrationData>> = catchingFailure {
     data class RawBook(val internalId: Int, val id: BookId, val name: String, val displayName: String)
 
     val books = db.fetchData("books", "books", arrayOf("*"), 1..10) { cursor ->
@@ -90,9 +91,9 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
     val psalmsByInternalBookId = psalmRows.groupBy { it.internalBookId }
 
     books.mapNotNull { rawBook ->
-      runCatching {
+      catchingFailure {
         val psalmsForBook = psalmsByInternalBookId[rawBook.internalId] ?: emptyList()
-        if (psalmsForBook.isEmpty()) return@runCatching null
+        if (psalmsForBook.isEmpty()) return@catchingFailure null
         val songEntities = psalmsForBook.distinctBy { it.songId }.map { row ->
           SongEntity(
             id = row.songId,
@@ -106,8 +107,8 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
             bibleRef = row.bibleRef?.takeIf { it.isNotBlank() }?.let { BibleRef(it) },
             tonalities = row.tonalities?.takeIf { it.isNotBlank() }
               ?.split(';')?.filter { it.isNotBlank() }
-              ?.mapNotNull { runCatching { Tonality.fromIdentifier(it.trim()) }.getOrNull() },
-            year = row.year?.let { runCatching { Year.parse(it.trim()) }.getOrNull() },
+              ?.mapNotNull { catchingFailure { Tonality.fromIdentifier(it.trim()) }.getOrNull() },
+            year = row.year?.let { catchingFailure { Year.parse(it.trim()) }.getOrNull() },
             edited = row.edited,
           )
         }
@@ -146,11 +147,12 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
    * - 1.2.0 (3, 4, 5)
    * - 1.8.0 (6, 7, 8, 9, 10)
    */
-  override suspend fun getFavorites(): Result<List<SongNumber>> = db.fetchData(
+  override suspend fun getFavorites(onUnreadable: (Throwable) -> Unit): Result<List<SongNumber>> = db.fetchData(
     collectionName = "favorites",
     table = "favorites as f inner join psalmnumbers as pn on f.psalmnumberid=pn._id inner join books as b on pn.bookid=b._id",
     columns = arrayOf("f.position as position", "pn.number as number", "b.edition as edition"),
     dbVersion = 1..10,
+    onUnreadable = onUnreadable,
   ) { cursor ->
     val bookId = cursor.getString(cursor.getColumnIndexOrThrow("edition"))
     val songNumber = cursor.getInt(cursor.getColumnIndexOrThrow("number"))
@@ -171,11 +173,12 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
    * - 1.2.0 (3, 4, 5)
    * - 1.8.0 (6, 7, 8, 9, 10)
    */
-  override suspend fun getHistory(): Result<List<HistoryItem>> = db.fetchData(
+  override suspend fun getHistory(onUnreadable: (Throwable) -> Unit): Result<List<HistoryItem>> = db.fetchData(
     collectionName = "history",
     table = "history as h inner join psalmnumbers as pn on h.psalmnumberid=pn._id inner join books as b on pn.bookid=b._id",
     columns = arrayOf("h.accesstimestamp as accesstimestamp", "pn.number as number", "b.edition as edition"),
     dbVersion = 1..10,
+    onUnreadable = onUnreadable,
   ) { cursor ->
     val bookId = cursor.getString(cursor.getColumnIndexOrThrow("edition"))
     val songNumber = cursor.getInt(cursor.getColumnIndexOrThrow("number"))
@@ -189,13 +192,14 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
    * - 1.2.0 (3, 4, 5)
    * - 1.8.0 (6, 7, 8, 9, 10)
    */
-  override suspend fun getEditedSongs(): Result<List<SongChange>> = db.fetchData(
+  override suspend fun getEditedSongs(onUnreadable: (Throwable) -> Unit): Result<List<SongChange>> = db.fetchData(
     dbVersion = 4..10,
     collectionName = "edited songs",
     table = "psalms as p inner join psalmnumbers as pn on pn.psalmid=p._id inner join books b on pn.bookid=b._id",
     columns = songChangeColumns(song = "p", lyric = "text") + arrayOf("pn.number as number", "b.edition as edition"),
     selection = "p.edited=?",
     selectionArgs = arrayOf(1.toString()),
+    onUnreadable = onUnreadable,
   ) { cursor ->
     val bookId = cursor.getString(cursor.getColumnIndexOrThrow("edition"))
     val songNumber = cursor.getInt(cursor.getColumnIndexOrThrow("number"))
@@ -207,7 +211,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
    * Database versions:
    * - 1.8.0 (6, 7, 8, 9, 10)
    */
-  override suspend fun getTags(): Result<List<Tag>> = db.fetchData(
+  override suspend fun getTags(onUnreadable: (Throwable) -> Unit): Result<List<Tag>> = db.fetchData(
     dbVersion = 6..10,
     collectionName = "tags",
     table =
@@ -218,6 +222,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
         |
     """.trimMargin(),
     columns = arrayOf("t.id as id", "t.name as name", "t.color as color", "t.predefined as predefined", "b.edition as book_id", "pn.number as song_number"),
+    onUnreadable = onUnreadable,
   ) { cursor ->
     val tagId = cursor.getString(cursor.getColumnIndexOrThrow("id"))
     val tagName = cursor.getString(cursor.getColumnIndexOrThrow("name"))
@@ -232,23 +237,5 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
       predefined = predefined == "1" || predefined.toBoolean(),
       songNumbers = mapOf(BookId.parse(bookId.trim()) to setOf(songNumber)),
     )
-  }.map { tags ->
-    tags
-      .groupBy { it.id }
-      .mapNotNull { (_, values) ->
-        runCatching {
-          val tag = values.first()
-          check(values.all { it.id == tag.id }) { "impossible state" }
-          check(values.all { it.name == tag.name }) { "expected all tag ${tag.id} to have name '${tag.name}'" }
-          check(values.all { it.color == tag.color }) { "expected all tag ${tag.id} to have color ${tag.color}" }
-          check(values.all { it.predefined == tag.predefined }) { "expected all tag ${tag.id} to be predefined=${tag.predefined}" }
-          val songNumbers =
-            values
-              .flatMap { it.songNumbers.toList() }
-              .groupBy { (bookId, _) -> bookId }
-              .mapValues { (_, values) -> values.flatMap { (_, numbers) -> numbers }.toSet() }
-          tag.copy(songNumbers = songNumbers)
-        }.getOrNull()
-      }
-  }
+  }.map { tags -> tags.mergedById(onUnreadable) }
 }

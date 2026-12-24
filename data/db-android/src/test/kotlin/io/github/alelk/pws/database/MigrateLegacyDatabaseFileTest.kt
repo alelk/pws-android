@@ -110,6 +110,24 @@ class MigrateLegacyDatabaseFileTest :
       }
     }
 
+    feature("a record that cannot be read") {
+      placeForkDatabase(forkFixture)
+      SQLiteDatabase.openDatabase(legacyFile().path, null, SQLiteDatabase.OPEN_READWRITE).use { source ->
+        source.execSQL("UPDATE history SET access_timestamp = 'yesterday' WHERE id = (SELECT min(id) FROM history)")
+      }
+      val db = pwsDbForTest(inMemory = true, "pws-db")
+
+      val outcome = migrateDataFromPrevDatabase(context, db, ByteArray(0)).single()
+
+      scenario("the others are here, and the outcome says that one is not") {
+        outcome.result shouldBe LegacyMigrationOutcome.Result.PARTIAL_RETRY
+        outcome.report!!.skipped shouldBe 1
+        outcome.report!!.history shouldBe MigrationCount(4, 4)
+        db.historyDao().count() shouldBe 4
+        quarantinedFile().exists() shouldBe true
+      }
+    }
+
     // Only that the recheck is wired into the start: a database that the present passphrase opens. What it brings back needs SQLCipher.
     feature("DS20: an encrypted database in quarantine is looked at on the start of the app") {
       placeForkDatabase()

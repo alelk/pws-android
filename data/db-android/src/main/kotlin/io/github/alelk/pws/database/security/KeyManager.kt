@@ -27,8 +27,8 @@ import javax.crypto.SecretKey
  * - The passphrase may be out of reach while the database is whole: Keystore does not answer, has lost the key, or the stored
  *   value is damaged. This is an answer, [DatabaseKey.Unavailable] or [DatabaseKey.Lost], and never a reason to make a new
  *   passphrase: a new one is made only when there is no database.
- * - Older versions (v1) kept the passphrase in `EncryptedSharedPreferences`. It is read when the present one is not there or
- *   is lost, and for a database of 3.2.x; it is never written or deleted. An error of reading it is not "there is none".
+ * - Older versions (v1) kept the passphrase in `EncryptedSharedPreferences`. It is read when the present one is not there, is
+ *   lost or has no key in Keystore now, and for a database of 3.2.x; it is never written or deleted. An error of reading it is not "there is none".
  */
 internal object KeyManager {
   fun keys(context: Context): DatabaseKeys = keys(context, DatabaseFiles(context.getDatabasePath(PwsDatabaseProvider.DATABASE_NAME)))

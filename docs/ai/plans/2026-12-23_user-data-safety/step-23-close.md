@@ -136,6 +136,19 @@ pws-android/docs/ai/plans/2026-12-23_user-data-safety/README.md §3–§6. Сч�
 - **R23A-12** — починено. Перед тем как отложенный файл теряет записи, `PRAGMA wal_checkpoint(FULL)`; не удалось → файл цел, следующий запуск
   повторит. Тесты: `MakeCommitsDurableTest` (core), `PendingRestoreDurabilityTest`, `BackupWiringTest`. На SQLCipher не проверено: нужен телефон.
 - **R23B-6** — починено. Экспорт открывает документ с `"wt"`. Тест: `OutputModeTest` (по исходникам).
+- **R23A-5** — починено. Запись старой базы, которая не разобралась, считается: `legacy_records_skipped` (вид и число, без текста),
+  `items_skipped` в `legacy_migration`, исход — `partial_retry`, а не `complete`; число помнится между запусками. Остальные записи
+  переносятся, файл уходит в карантин. `runCatching` в чтении старых баз заменён на `catchingFailure`: отмена не глотается. Тесты:
+  `LegacyRecordsHandOverTest`, `LegacyUserDataTest`, `LegacyMigrationGateTest`; Robolectric — `MigrateLegacyDatabaseFileTest`. Пара: всё
+  прочиталось → `complete`, событий нет.
+- **R23A-6** — починено. Попытки считаются под новым ключом `attempts-v2:<имя>`; `attempts:<имя>` версий до 3.8.1 не читается и не
+  меняется. Тест: `LegacyAttemptsAndQuarantineTest`. Пара — пять попыток новой версии там же.
+- **R23A-9** — починено. База есть, в Keystore нет ключа сохранённого пароля, v1 читается → база открывается паролем v1, ничего не
+  записывается; не открылась → по-прежнему `KeyUnavailable`, а не `Unreadable`: ключ может вернуться, и «начать заново» сразу не
+  предлагается. Тесты: `DatabaseKeysTest`, `DatabaseOpenerTest`. Ожидание замка изменено только для «нет такого ключа». Пара: другие
+  временные ошибки Keystore — v1 не пробуется. На настоящих Keystore и SQLCipher не проверено: нужен телефон.
+- **R23B-2** — починено. Встроенный сборник старее установленного не импортируется; то же или более старое установленное издание
+  заменяется, как прежде. Тесты: `SeedOlderEditionTest`; Robolectric — `SeedBooksFromAssetsUseCaseTest`.
 - **R23A-1** — не исправлено, вопрос владельцу. Копия из облака не прочиталась или не записалась → ошибка записана только там, где есть Koin,
   а система считает восстановление успешным, и следующая облачная копия заменит прежнюю. Бросать из `onRestore` исключение не стали: после
   неудачного восстановления Android может стереть данные приложения (`allowClearUserDataOnFailedRestore`), а это хуже.
