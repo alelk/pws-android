@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.alelk.pws.contentdelivery.install.SeedBooksFromAssetsUseCase
 import io.github.alelk.pws.database.LegacyMigrationOutcome
 import io.github.alelk.pws.database.PwsDatabaseProvider
+import io.github.alelk.pws.domain.core.transaction.TransactionRunner
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.features.platform.AppStartupTasks
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,7 @@ class AndroidAppStartupTasks internal constructor(
     migrationGate: LegacyMigrationGate,
     telemetry: Telemetry,
     seedBooksFromAssets: SeedBooksFromAssetsUseCase,
+    transactions: TransactionRunner,
     applyPendingRestore: suspend () -> Unit,
   ) : this(
     migrationGate = migrationGate,
@@ -37,7 +39,7 @@ class AndroidAppStartupTasks internal constructor(
     operations = StartupOperations(
       seedBooksFromAssets = { seedBooksFromAssets.invoke() },
       hasPendingLegacyMigration = { PwsDatabaseProvider.hasPendingLegacyMigration(context) },
-      retryLegacyMigration = { PwsDatabaseProvider.runLegacyMigration(context, countAttempt = false) },
+      retryLegacyMigration = { PwsDatabaseProvider.runLegacyMigration(context, transactions, telemetry, countAttempt = false) },
       applyPendingRestore = applyPendingRestore,
     ),
   )

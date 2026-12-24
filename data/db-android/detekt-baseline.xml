@@ -3,15 +3,11 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:PwsDb2xDataProvider.kt$PwsDb2xDataProvider$override suspend fun getBooks(): Result&lt;List&lt;BookMigrationData&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:migrateDataFromPrevDatabase.kt$internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabase): Result&lt;MigrationReport&gt;</ID>
     <ID>LongMethod:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$override suspend fun getBooks(): Result&lt;List&lt;BookMigrationData&gt;&gt;</ID>
     <ID>LongMethod:PwsDb2xDataProvider.kt$PwsDb2xDataProvider$override suspend fun getBooks(): Result&lt;List&lt;BookMigrationData&gt;&gt;</ID>
-    <ID>LongMethod:migrateDataFromPrevDatabase.kt$internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabase): Result&lt;MigrationReport&gt;</ID>
     <ID>LongParameterList:MigrationDbSource.kt$MigrationDbSource$( distinct: Boolean, table: String, columns: Array&lt;String&gt;, selection: String?, selectionArgs: Array&lt;String&gt;?, groupBy: String?, having: String?, orderBy: String?, limit: String?, )</ID>
     <ID>MatchingDeclarationName:discardHalfCreatedDatabase.kt$DatabaseFileState</ID>
     <ID>TooGenericExceptionCaught:openReadOnlyDatabase.kt$e: Throwable</ID>
     <ID>UnusedPrivateProperty:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$val bookByInternalId = books.associateBy { it.internalId }</ID>
-    <ID>VariableNaming:PwsDb1xDataProvider.kt$PwsDb1xDataProvider$val TIMESTAMP_FORMAT = LocalDateTime.Format { date(LocalDate.Formats.ISO) char(' ') time(LocalTime.Formats.ISO) }</ID>
-    <ID>VariableNaming:PwsDb2xDataProvider.kt$PwsDb2xDataProvider$val TIMESTAMP_FORMAT = LocalDateTime.Format { date(LocalDate.Formats.ISO) char(' ') time(LocalTime.Formats.ISO) }</ID>
   </CurrentIssues>
 </SmellBaseline>

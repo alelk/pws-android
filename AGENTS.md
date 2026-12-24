@@ -86,7 +86,7 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
 - **Backup/restore:** `BackupManager` + `BackupService` in `:app-compose`.
 - **Errors, cancellation, time (pws-core domain refactoring, 2026-12):** ports and use cases return `Either<DomainError, T>`
   (see [`../pws-core/AGENTS.md`](../pws-core/AGENTS.md) §3); screens show `UiMessage.from(error)`, never `error.message`. Each adapter module here has
-  **one** catching helper — `catchingFailure { }` (`:data:content-delivery`, `:app-compose`): `CancellationException` is rethrown first, an
+  **one** catching helper — `catchingFailure { }` (`:data:content-delivery`, `:data:db-android`, `:app-compose`): `CancellationException` is rethrown first, an
   `Exception` becomes `Result.failure`. A cancelled install or backup import is not a failure (no telemetry error, no `DownloadState.Error`).
   `Clock` is provided by Koin (`ContentDeliveryModule` passes it to `ImportBookBundleUseCase`); do not call `Clock.System` in new code.
 - **Auto Backup:** scheduled by an `AfterCommitListener` of pws-core `RoomTransactionRunner` after **any** committed write transaction —
@@ -139,6 +139,8 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   ├ migrateDataFromPrevDatabase.kt   user data from legacy database files; they are quarantined, not deleted
+  ├ LegacyBooksInstallation.kt   the books of a legacy database: into an empty current one, in one transaction
+  ├ CatchingFailure.kt           the module's one catching helper
   ├ openReadOnlyDatabase.kt      read-only access to legacy DB files (plain SQLite, then SQLCipher)
   ├ MigrationDbSource.kt         one read interface over both SQLite drivers
   ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig content key reconstruction

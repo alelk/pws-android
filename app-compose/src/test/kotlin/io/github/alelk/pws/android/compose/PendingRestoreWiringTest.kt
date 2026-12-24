@@ -121,7 +121,7 @@ class PendingRestoreWiringTest :
           "open = { PwsDatabaseProvider.open(androidContext()) }",
           "preparePendingRestore = { get<PendingRestore>().prepare() }",
           "flavorTasks = { flavorStartupTasks(getKoin()) }",
-          "migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext()) }",
+          "migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext(), get(), get()) }",
           "isDatabaseOpen = { PwsDatabaseProvider.isOpen }",
         ).forEach { step -> withClue(step) { module.split(step).size - 1 shouldBe 1 } }
       }

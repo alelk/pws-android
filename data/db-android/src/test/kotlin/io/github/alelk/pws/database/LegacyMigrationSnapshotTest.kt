@@ -8,6 +8,7 @@ import io.github.alelk.pws.domain.core.BibleRef
 import io.github.alelk.pws.domain.core.Color
 import io.github.alelk.pws.domain.core.Locale
 import io.github.alelk.pws.domain.core.Version
+import io.github.alelk.pws.domain.core.Year
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.core.ids.SongId
 import io.github.alelk.pws.domain.core.ids.TagId
@@ -17,7 +18,6 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldContainExactly
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.flow.first
@@ -82,10 +82,9 @@ class LegacyMigrationSnapshotTest :
           db.songTagDao().count() shouldBe sample.songsOfBuiltInTags + custom.sumOf { it.withSongs(db).songs.size }
         }
 
-        // Not a wish: `getBooks` does not read the year. The user could change it in 3.x, and here it is lost.
-        if (sample.hasLostYear) {
-          scenario("the year of an edited song does not come") {
-            db.songDao().getById(sample.edit.id)!!.year.shouldBeNull()
+        sample.year?.let { year ->
+          scenario("the year of an edited song comes") {
+            db.songDao().getById(sample.edit.id)!!.year shouldBe Year(year)
           }
         }
       }
@@ -157,7 +156,8 @@ private class Sample(
   val songsOfBuiltInTag: Set<Long>,
   /** Links of all the built-in tags together. */
   val songsOfBuiltInTags: Int,
-  val hasLostYear: Boolean = false,
+  /** The year of [edit], where the user has set it. */
+  val year: Int? = null,
 )
 
 private val BOOKS_OF_2X = mapOf(
@@ -254,7 +254,7 @@ private val SAMPLES = listOf(
     builtInTag = builtInTag("harvest", "Жатвенные", "#d3d3d3"),
     songsOfBuiltInTag = setOf(11036),
     songsOfBuiltInTags = 56,
-    hasLostYear = true,
+    year = 2000,
   ),
   Sample(
     file = "v13-with-user-data/pws-ru-test-3.2.3.dbz",
@@ -282,7 +282,7 @@ private val SAMPLES = listOf(
     builtInTag = builtInTag("about-the-word-of-god", "О Слове Божьем", "#d3d3d3"),
     songsOfBuiltInTag = setOf(11018),
     songsOfBuiltInTags = 74,
-    hasLostYear = true,
+    year = 2001,
   ),
   Sample(
     file = "v11-rustore-2.3.1/pws.2.3.0.dbz",

@@ -82,7 +82,8 @@ RuStore (plan 2026-09-29):
   старой базы сейчас не читается: файл ждёт, попытка не считается, `attempt` = 0),
   `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
-  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key`, `legacy_settings_read_failed`,
+  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key`, `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
+  версий 1–3 — всегда), `legacy_settings_read_failed`,
   `flavor_startup_failed`.
 
 Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:

@@ -13,6 +13,7 @@ import io.github.alelk.pws.domain.core.Color
 import io.github.alelk.pws.domain.core.Locale
 import io.github.alelk.pws.domain.core.SongNumber
 import io.github.alelk.pws.domain.core.Version
+import io.github.alelk.pws.domain.core.Year
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.core.ids.SongId
 import io.github.alelk.pws.domain.core.ids.TagId
@@ -55,6 +56,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
       val composer: String?,
       val bibleRef: String?,
       val tonalities: String?,
+      val year: String?,
       val edited: Boolean,
     )
 
@@ -64,7 +66,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
       arrayOf(
         "p._id as _pid", "COALESCE(p.name, '') as _pname", "COALESCE(p.text, '') as _text",
         "p.author as _author", "p.translator as _translator", "p.composer as _composer",
-        "p.bibleref as _bibleref", "p.tonalities as _tonalities", "p.edited as _edited",
+        "p.bibleref as _bibleref", "p.tonalities as _tonalities", "p.year as _year", "p.edited as _edited",
         "pn.bookid as _bookid", "pn.number as _snumber",
       ),
       1..10,
@@ -80,6 +82,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
         composer = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("_composer")),
         bibleRef = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("_bibleref")),
         tonalities = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("_tonalities")),
+        year = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("_year")),
         edited = cursor.getInt(cursor.getColumnIndexOrThrow("_edited")) != 0,
       )
     }.getOrThrow()
@@ -104,6 +107,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
             tonalities = row.tonalities?.takeIf { it.isNotBlank() }
               ?.split(';')?.filter { it.isNotBlank() }
               ?.mapNotNull { runCatching { Tonality.fromIdentifier(it.trim()) }.getOrNull() },
+            year = row.year?.let { runCatching { Year.parse(it.trim()) }.getOrNull() },
             edited = row.edited,
           )
         }
@@ -153,7 +157,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
     SongNumber(BookId.parse(bookId), songNumber)
   }
 
-  val TIMESTAMP_FORMAT = LocalDateTime.Format {
+  private val timestampFormat = LocalDateTime.Format {
     date(LocalDate.Formats.ISO)
     char(' ')
     time(LocalTime.Formats.ISO)
@@ -176,7 +180,7 @@ internal class PwsDb1xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
     val bookId = cursor.getString(cursor.getColumnIndexOrThrow("edition"))
     val songNumber = cursor.getInt(cursor.getColumnIndexOrThrow("number"))
     val timestamp = cursor.getString(cursor.getColumnIndexOrThrow("accesstimestamp"))
-    HistoryItem(SongNumber(BookId.parse(bookId), songNumber), TIMESTAMP_FORMAT.parse(timestamp))
+    HistoryItem(SongNumber(BookId.parse(bookId), songNumber), timestampFormat.parse(timestamp))
   }
 
   /** Get edited songs.

@@ -1,6 +1,8 @@
 package io.github.alelk.pws.database
 
 import android.content.Context
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import br.com.colman.kotest.FeatureSpec
@@ -103,6 +105,24 @@ class MigrateLegacyDatabaseFileTest :
 
       scenario("a second run finds nothing to migrate") {
         migrateDataFromPrevDatabase(context, db, ByteArray(0)) shouldHaveSize 0
+      }
+    }
+
+    feature("an insert that fails in the middle of the books") {
+      placeForkDatabase(forkFixture)
+      val db = pwsDbForTest(inMemory = true, "pws-db")
+      db.useWriterConnection {
+        it.execSQL("CREATE TRIGGER refuse BEFORE INSERT ON song_numbers WHEN NEW.book_id = 'PV800' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+      }
+
+      val outcome = migrateDataFromPrevDatabase(context, db, ByteArray(0)).single()
+
+      scenario("no book at all, and the file stays") {
+        outcome.result shouldBe LegacyMigrationOutcome.Result.FAILED_RETRY
+        db.bookDao().count() shouldBe 0
+        db.songDao().count() shouldBe 0
+        legacyFile().exists() shouldBe true
+        quarantinedFile().exists() shouldBe false
       }
     }
 

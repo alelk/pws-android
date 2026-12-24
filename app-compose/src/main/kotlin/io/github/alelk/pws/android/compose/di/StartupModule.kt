@@ -69,6 +69,7 @@ internal fun startupModule(applicationScope: CoroutineScope) = module {
       migrationGate = get(),
       telemetry = get(),
       seedBooksFromAssets = get(),
+      transactions = get(),
       applyPendingRestore = { get<PendingRestore>().apply() },
     )
   }
@@ -83,5 +84,5 @@ private fun Scope.databaseStartupOperations() = DatabaseStartup.Operations(
   setAside = { PwsDatabaseProvider.setAside(androidContext()) },
   preparePendingRestore = { get<PendingRestore>().prepare() },
   flavorTasks = { flavorStartupTasks(getKoin()) },
-  migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext()) },
+  migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext(), get(), get()) },
 )

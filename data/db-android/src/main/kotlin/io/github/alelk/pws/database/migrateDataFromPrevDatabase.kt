@@ -2,14 +2,19 @@ package io.github.alelk.pws.database
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.room.withTransaction
 import io.github.alelk.pws.database.history.HistoryEntity
 import io.github.alelk.pws.database.security.LegacyPassphrase
 import io.github.alelk.pws.database.song_tag.SongTagEntity
+import io.github.alelk.pws.database.support.HistoryItem
 import io.github.alelk.pws.database.support.PwsDb1xDataProvider
 import io.github.alelk.pws.database.support.PwsDb2xDataProvider
+import io.github.alelk.pws.database.support.SongChange
+import io.github.alelk.pws.database.support.Tag
 import io.github.alelk.pws.database.tag.TagEntity
 import io.github.alelk.pws.domain.core.SongNumber
+import io.github.alelk.pws.domain.core.ids.TagId
+import io.github.alelk.pws.domain.core.transaction.TransactionRunner
+import io.github.alelk.pws.domain.telemetry.Telemetry
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
 import java.io.File
@@ -120,6 +125,8 @@ internal suspend fun migrateDataFromPrevDatabase(
   context: Context,
   currentDatabase: PwsDatabase,
   passphrase: ByteArray,
+  transactions: TransactionRunner,
+  telemetry: Telemetry,
   countAttempt: Boolean = true,
   legacyPassphrase: () -> LegacyPassphrase = { LegacyPassphrase.None },
 ): List<LegacyMigrationOutcome> {
@@ -132,7 +139,7 @@ internal suspend fun migrateDataFromPrevDatabase(
     }
     migrateLegacyFile(dbFile, prefs, countAttempt) {
       val prevDb = checkNotNull(openReadOnlyDatabase(dbFile, passphrase, legacyPassphrase)) { "cannot open previous database $dbFile" }
-      prevDb.use { it.migrateDataTo(currentDatabase).getOrThrow() }
+      prevDb.use { it.migrateDataTo(currentDatabase, transactions, telemetry).getOrThrow() }
     }
   }
 }
@@ -149,7 +156,7 @@ internal suspend fun migrateLegacyFile(
   val attempt = if (countAttempt) prefs.getInt(attemptsKey(dbName), 0) + 1 else 0
   if (countAttempt) prefs.edit().putInt(attemptsKey(dbName), attempt).commit()
 
-  val report: Result<MigrationReport> = runCatching { migrate() }.onFailure { e ->
+  val report: Result<MigrationReport> = catchingFailure { migrate() }.onFailure { e ->
     Timber.e(e, "error migrating data from previous database $dbName: ${e.message}")
   }
 
@@ -171,7 +178,7 @@ internal suspend fun migrateLegacyFile(
     else -> {
       Timber.i("previous database $dbName migrated ($result): ${report.getOrNull()}, move to quarantine...")
       // A failed move leaves the file in place: the (idempotent) migration simply runs again.
-      runCatching { quarantineLegacyDatabase(dbFile) }
+      catchingFailure { quarantineLegacyDatabase(dbFile) }
         .onSuccess { prefs.edit().remove(attemptsKey(dbName)).commit() }
         .onFailure { e -> Timber.e(e, "failed to quarantine previous database $dbName: ${e.message}") }
     }
@@ -206,7 +213,11 @@ internal fun quarantineLegacyDatabase(dbFile: File) {
   }
 }
 
-internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabase): Result<MigrationReport> = kotlin.runCatching {
+internal suspend fun MigrationDbSource.migrateDataTo(
+  currentDatabase: PwsDatabase,
+  transactions: TransactionRunner,
+  telemetry: Telemetry,
+): Result<MigrationReport> = catchingFailure {
   Timber.i("found previous database $path ($version), migrate user data to...")
   val dataProviders = listOf(PwsDb1xDataProvider(this), PwsDb2xDataProvider(this))
   val dataProvider = dataProviders.find { this.version in it.dbVersions }
@@ -218,27 +229,7 @@ internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabas
   // had one of the legacy named databases). The app shell runs this migration strictly before
   // seeding built-in books, so on an upgrade the target is still empty here.
   if (currentDatabase.bookDao().count() == 0) {
-    val books = dataProvider.getBooks().getOrDefault(emptyList())
-    Timber.i("installing ${books.size} books from old DB $path into empty target DB...")
-    currentDatabase.withTransaction {
-      // Insert all unique songs first — avoids CASCADE-delete of song_numbers that would
-      // occur if we inserted songs per-book using REPLACE and the same song appears in
-      // multiple books (replacing a song deletes its song_number rows via ON DELETE CASCADE).
-      val allSongs = books.flatMap { it.songs }.distinctBy { it.id }
-      currentDatabase.songDao().insertOrReplace(allSongs)
-
-      for (bookData in books) {
-        if (currentDatabase.bookDao().getById(bookData.book.id) != null) continue
-        currentDatabase.bookDao().update(bookData.book)
-        currentDatabase.bookStatisticDao().upsert(bookData.bookStatistic)
-        for (sn in bookData.songNumbers) {
-          runCatching { currentDatabase.songNumberDao().insert(sn) }
-            .onFailure { e -> Timber.w("skip duplicate song number ${sn.bookId}#${sn.number}: ${e.message}") }
-        }
-        currentDatabase.installedBookDao().upsert(bookData.installedBook)
-      }
-    }
-    Timber.i("books installed from old DB $path")
+    installLegacyBooks(File(path).name, dataProvider, RoomLegacyBooksTarget(currentDatabase), transactions, telemetry)
   }
 
   // Phase 2: migrate user data (favorites, history, edited songs, tags). Every step is
@@ -249,119 +240,11 @@ internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabas
   val editedSongs = dataProvider.getEditedSongs()
   val tags = dataProvider.getTags()
 
-  suspend fun getSongNumberEntities(songNumbers: List<SongNumber>) = songNumbers
-    .groupBy { it.bookId }
-    .mapValues { (_, values) -> values.map { it.number }.distinct() }
-    .flatMap { (bookId, sn) -> currentDatabase.songNumberDao().getByBookIdAndSongNumbers(bookId, sn) }
-
-  // upsert favorites
-  Timber.i("upsert favorites from $path...")
-  val favoritesCount = favorites.getOrNull()?.distinct()?.let { songNumbers ->
-    val songNumberIds = getSongNumberEntities(songNumbers).map { it.id }
-    val countUpserted = songNumberIds.map { id ->
-      runCatching {
-        currentDatabase.favoriteDao().addToFavorites(id)
-      }.onFailure { e -> Timber.e("error upserting song $id to favorite: ${e.message}") }
-    }.count { it.isSuccess }
-    Timber.i("$countUpserted of ${songNumbers.size} favorites upserted")
-    MigrationCount(found = songNumbers.size, migrated = countUpserted)
-  }
-
-  // upsert history; rows already present (same song, same access time) are kept as they are
-  val historyCount = history.getOrNull()?.distinct()?.let { historyItems ->
-    val existing = currentDatabase.historyDao().getAllFlow().first()
-      .mapTo(HashSet()) { Triple(it.bookId, it.songId, it.accessTimestamp) }
-    val results = historyItems.map { item ->
-      val songNumberId =
-        currentDatabase.songNumberDao().getByBookIdAndSongNumber(item.songNumber.bookId, item.songNumber.number)?.id
-          ?: return@map false
-      if (Triple(songNumberId.bookId, songNumberId.songId, item.timestamp) in existing) return@map true
-      runCatching {
-        currentDatabase.historyDao().insert(HistoryEntity(songNumberId, accessTimestamp = item.timestamp))
-      }.onFailure { e -> Timber.e("error upserting history item $item to history: ${e.message}") }
-        .isSuccess
-    }
-    Timber.i("${results.count { it }} of ${historyItems.size} history records present")
-    MigrationCount(found = historyItems.size, migrated = results.count { it })
-  }
-
-  // upsert edited songs
-  val editedSongsCount = editedSongs.getOrNull()?.distinctBy { it.number }?.let { songs ->
-    val songIdBySongNumber =
-      getSongNumberEntities(songs.map { it.number }).associate { SongNumber(it.bookId, it.number) to it.songId }
-    val songChangeBySongId =
-      songs.mapNotNull { change ->
-        val songId = songIdBySongNumber[change.number]
-        songId?.let { it to change }
-      }.toMap()
-    val updatedSongIds = songChangeBySongId.filter { (songId, change) ->
-      runCatching {
-        val song = checkNotNull(currentDatabase.songDao().getById(songId)) { "song $songId not found" }
-        currentDatabase.songDao()
-          .update(song.copy(lyric = change.lyric, bibleRef = change.bibleRef, tonalities = change.tonalities, edited = true))
-      }.onFailure { e -> Timber.e("error updating song #$songId (${change.number}): ${e.message}") }
-        .isSuccess
-    }.keys
-    Timber.i("${updatedSongIds.size} songs has been updated")
-    // Counted per legacy (book, number) entry — one edited song is listed once per book it is in.
-    MigrationCount(found = songs.size, migrated = songs.count { songIdBySongNumber[it.number] in updatedSongIds })
-  }
-
-  // upsert tags; counted as tag↔song links
-  val tagsCount = tags.getOrNull()?.let { allTags ->
-    val songNumbersByTagId = allTags.associate { t -> t.id to t.songNumbers.flatMap { (bookId, numbers) -> numbers.map { SongNumber(bookId, it) } } }
-    val allSongNumbers = songNumbersByTagId.values.flatten().distinct()
-    val songIdBySongNumber = getSongNumberEntities(allSongNumbers).associate { SongNumber(it.bookId, it.number) to it.songId }
-    val predefinedTags = allTags.filter { it.predefined }
-    val customTags = allTags - predefinedTags.toSet()
-    val found = songNumbersByTagId.values.sumOf { it.size }
-    var migrated = 0
-    val customSongIdsByTagId =
-      customTags.mapNotNull { tag ->
-        runCatching {
-          val existingTag = currentDatabase.tagDao().getAllByName(tag.name).firstOrNull()
-          val targetTagId =
-            if (existingTag != null) {
-              Timber.d("existing custom tag '${tag.name}' (${existingTag.id}) found, update tag color")
-              currentDatabase.tagDao().update(existingTag.copy(color = tag.color))
-              existingTag.id
-            } else {
-              val tagId = currentDatabase.tagDao().getNextCustomTagId()
-              currentDatabase.tagDao().insert(TagEntity(id = tagId, name = tag.name, color = tag.color, priority = 1000, predefined = false))
-              Timber.d("new custom tag '${tag.name}' created: $tagId")
-              tagId
-            }
-          targetTagId to (songNumbersByTagId[tag.id] ?: emptyList())
-        }.onFailure { e -> Timber.e("error upserting  custom tag ${tag.name}: ${e.message}") }
-          .getOrNull()
-      }
-    // Predefined tags normally arrive with book bundles; one the new database does not have yet is
-    // created from the legacy row, so the user's links to it are not lost to the foreign key.
-    val predefinedSongIdsByTagId =
-      predefinedTags.mapNotNull { tag ->
-        runCatching {
-          val targetTagId =
-            currentDatabase.tagDao().getById(tag.id)?.id
-              ?: currentDatabase.tagDao().getAllByName(tag.name).firstOrNull()?.id
-              ?: tag.id.also {
-                currentDatabase.tagDao().insert(TagEntity(id = tag.id, name = tag.name, color = tag.color, priority = 0, predefined = true))
-                Timber.d("predefined tag '${tag.name}' (${tag.id}) created from the previous database")
-              }
-          targetTagId to (songNumbersByTagId[tag.id] ?: emptyList())
-        }.onFailure { e -> Timber.e("error upserting predefined tag ${tag.name}: ${e.message}") }
-          .getOrNull()
-      }
-    (customSongIdsByTagId + predefinedSongIdsByTagId).forEach { (tagId, songNumbers) ->
-      val matched = songNumbers.filter { it in songIdBySongNumber }
-      val tagEntities = matched.mapNotNull { songIdBySongNumber[it] }.distinct().map { SongTagEntity(it, tagId) }
-      runCatching {
-        currentDatabase.songTagDao().insertIfMissing(tagEntities)
-      }.onSuccess { migrated += matched.size }
-        .onFailure { e -> Timber.e("error inserting ${tagEntities.size} tag entities for tag $tagId: ${e.message}") }
-    }
-    Timber.i("$migrated of $found tag links upserted")
-    MigrationCount(found = found, migrated = migrated)
-  }
+  Timber.i("upsert user data from $path...")
+  val favoritesCount = favorites.getOrNull()?.distinct()?.let { currentDatabase.migrateFavorites(it) }
+  val historyCount = history.getOrNull()?.distinct()?.let { currentDatabase.migrateHistory(it) }
+  val editedSongsCount = editedSongs.getOrNull()?.distinctBy { it.number }?.let { currentDatabase.migrateEditedSongs(it) }
+  val tagsCount = tags.getOrNull()?.let { currentDatabase.migrateTags(it) }
 
   // A kind that could not be read fails the whole run (after the other kinds were migrated), so
   // the source file is kept and the migration retried.
@@ -376,3 +259,113 @@ internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabas
     tags = checkNotNull(tagsCount),
   )
 }
+
+private suspend fun PwsDatabase.songNumberEntities(songNumbers: List<SongNumber>) = songNumbers
+  .groupBy { it.bookId }
+  .mapValues { (_, values) -> values.map { it.number }.distinct() }
+  .flatMap { (bookId, sn) -> songNumberDao().getByBookIdAndSongNumbers(bookId, sn) }
+
+private suspend fun PwsDatabase.migrateFavorites(songNumbers: List<SongNumber>): MigrationCount {
+  val songNumberIds = songNumberEntities(songNumbers).map { it.id }
+  val countUpserted = songNumberIds.map { id ->
+    catchingFailure {
+      favoriteDao().addToFavorites(id)
+    }.onFailure { e -> Timber.e("error upserting song $id to favorite: ${e.message}") }
+  }.count { it.isSuccess }
+  Timber.i("$countUpserted of ${songNumbers.size} favorites upserted")
+  return MigrationCount(found = songNumbers.size, migrated = countUpserted)
+}
+
+/** Rows already present (same song, same access time) are kept as they are. */
+private suspend fun PwsDatabase.migrateHistory(historyItems: List<HistoryItem>): MigrationCount {
+  val existing = historyDao().getAllFlow().first()
+    .mapTo(HashSet()) { Triple(it.bookId, it.songId, it.accessTimestamp) }
+  val results = historyItems.map { item ->
+    val songNumberId =
+      songNumberDao().getByBookIdAndSongNumber(item.songNumber.bookId, item.songNumber.number)?.id
+        ?: return@map false
+    if (Triple(songNumberId.bookId, songNumberId.songId, item.timestamp) in existing) return@map true
+    catchingFailure {
+      historyDao().insert(HistoryEntity(songNumberId, accessTimestamp = item.timestamp))
+    }.onFailure { e -> Timber.e("error upserting history item $item to history: ${e.message}") }
+      .isSuccess
+  }
+  Timber.i("${results.count { it }} of ${historyItems.size} history records present")
+  return MigrationCount(found = historyItems.size, migrated = results.count { it })
+}
+
+/** Counted per legacy (book, number) entry - one edited song is listed once per book it is in. */
+private suspend fun PwsDatabase.migrateEditedSongs(songs: List<SongChange>): MigrationCount {
+  val songIdBySongNumber =
+    songNumberEntities(songs.map { it.number }).associate { SongNumber(it.bookId, it.number) to it.songId }
+  val songChangeBySongId =
+    songs.mapNotNull { change ->
+      val songId = songIdBySongNumber[change.number]
+      songId?.let { it to change }
+    }.toMap()
+  val updatedSongIds = songChangeBySongId.filter { (songId, change) ->
+    catchingFailure {
+      val song = checkNotNull(songDao().getById(songId)) { "song $songId not found" }
+      songDao()
+        .update(song.copy(lyric = change.lyric, bibleRef = change.bibleRef, tonalities = change.tonalities, edited = true))
+    }.onFailure { e -> Timber.e("error updating song #$songId (${change.number}): ${e.message}") }
+      .isSuccess
+  }.keys
+  Timber.i("${updatedSongIds.size} songs has been updated")
+  return MigrationCount(found = songs.size, migrated = songs.count { songIdBySongNumber[it.number] in updatedSongIds })
+}
+
+/** Counted as tag↔song links. */
+private suspend fun PwsDatabase.migrateTags(allTags: List<Tag>): MigrationCount {
+  val songNumbersByTagId = allTags.associate { t -> t.id to t.songNumbers.flatMap { (bookId, numbers) -> numbers.map { SongNumber(bookId, it) } } }
+  val allSongNumbers = songNumbersByTagId.values.flatten().distinct()
+  val songIdBySongNumber = songNumberEntities(allSongNumbers).associate { SongNumber(it.bookId, it.number) to it.songId }
+  val predefinedTags = allTags.filter { it.predefined }
+  val customTags = allTags - predefinedTags.toSet()
+  val found = songNumbersByTagId.values.sumOf { it.size }
+  var migrated = 0
+  val customSongIdsByTagId =
+    customTags.mapNotNull { tag -> upsertCustomTag(tag)?.let { it to (songNumbersByTagId[tag.id] ?: emptyList()) } }
+  val predefinedSongIdsByTagId =
+    predefinedTags.mapNotNull { tag -> upsertPredefinedTag(tag)?.let { it to (songNumbersByTagId[tag.id] ?: emptyList()) } }
+  (customSongIdsByTagId + predefinedSongIdsByTagId).forEach { (tagId, songNumbers) ->
+    val matched = songNumbers.filter { it in songIdBySongNumber }
+    val tagEntities = matched.mapNotNull { songIdBySongNumber[it] }.distinct().map { SongTagEntity(it, tagId) }
+    catchingFailure {
+      songTagDao().insertIfMissing(tagEntities)
+    }.onSuccess { migrated += matched.size }
+      .onFailure { e -> Timber.e("error inserting ${tagEntities.size} tag entities for tag $tagId: ${e.message}") }
+  }
+  Timber.i("$migrated of $found tag links upserted")
+  return MigrationCount(found = found, migrated = migrated)
+}
+
+/** The id of the user's tag of the same name, which takes the colour of [tag], or of a new one; null when it cannot be written. */
+private suspend fun PwsDatabase.upsertCustomTag(tag: Tag): TagId? = catchingFailure {
+  val existingTag = tagDao().getAllByName(tag.name).firstOrNull()
+  if (existingTag != null) {
+    Timber.d("existing custom tag '${tag.name}' (${existingTag.id}) found, update tag color")
+    tagDao().update(existingTag.copy(color = tag.color))
+    existingTag.id
+  } else {
+    val tagId = tagDao().getNextCustomTagId()
+    tagDao().insert(TagEntity(id = tagId, name = tag.name, color = tag.color, priority = 1000, predefined = false))
+    Timber.d("new custom tag '${tag.name}' created: $tagId")
+    tagId
+  }
+}.onFailure { e -> Timber.e("error upserting  custom tag ${tag.name}: ${e.message}") }
+  .getOrNull()
+
+/**
+ * Predefined tags normally arrive with book bundles; one the new database does not have yet is created from the legacy row, so
+ * the user's links to it are not lost to the foreign key. Null when it cannot be written.
+ */
+private suspend fun PwsDatabase.upsertPredefinedTag(tag: Tag): TagId? = catchingFailure {
+  tagDao().getById(tag.id)?.id
+    ?: tagDao().getAllByName(tag.name).firstOrNull()?.id
+    ?: tag.id.also {
+      tagDao().insert(TagEntity(id = tag.id, name = tag.name, color = tag.color, priority = 0, predefined = true))
+      Timber.d("predefined tag '${tag.name}' (${tag.id}) created from the previous database")
+    }
+}.onFailure { e -> Timber.e("error upserting predefined tag ${tag.name}: ${e.message}") }
+  .getOrNull()
