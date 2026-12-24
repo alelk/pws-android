@@ -1,8 +1,10 @@
 package io.github.alelk.pws.database
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.room.withTransaction
 import io.github.alelk.pws.database.history.HistoryEntity
+import io.github.alelk.pws.database.security.LegacyPassphrase
 import io.github.alelk.pws.database.song_tag.SongTagEntity
 import io.github.alelk.pws.database.support.PwsDb1xDataProvider
 import io.github.alelk.pws.database.support.PwsDb2xDataProvider
@@ -72,9 +74,11 @@ data class LegacyMigrationOutcome(
   val result: Result,
   /** Null when the run failed before a report could be produced. */
   val report: MigrationReport?,
-  /** 1-based startup attempt number for this file (0 for retries that do not count as an attempt). */
+  /** 1-based startup attempt number for this file (0 for runs that do not count as an attempt). */
   val attempt: Int,
   val durationMs: Long,
+  /** Why the file waits, for [Result.WAITING_FOR_KEY]. */
+  val cause: Throwable? = null,
 ) {
   enum class Result(val id: String) {
     /** Everything matched; the file was moved to quarantine. */
@@ -91,6 +95,9 @@ data class LegacyMigrationOutcome(
 
     /** The run kept failing within [LEGACY_MAX_ATTEMPTS]; quarantined anyway. */
     FAILED_GAVE_UP("failed_gave_up"),
+
+    /** The passphrase of the file is there and cannot be read now; the file stays in place, no attempt is counted. */
+    WAITING_FOR_KEY("waiting_for_key"),
   }
 }
 
@@ -105,12 +112,16 @@ internal fun hasPendingLegacyDatabase(context: Context): Boolean = DATABASE_PREV
  * picked up by [DATABASE_PREV_NAMES]. When some records could not be matched (their book is not
  * installed yet) the file stays in place and the migration re-runs on the next launch and after the
  * next book install; [countAttempt] runs (app start) are capped by [LEGACY_MAX_ATTEMPTS].
+ *
+ * A file that opens neither with [passphrase] nor with [legacyPassphrase] fails like any other; one whose
+ * [legacyPassphrase] is there and cannot be read now waits, however many launches it takes.
  */
 internal suspend fun migrateDataFromPrevDatabase(
   context: Context,
   currentDatabase: PwsDatabase,
   passphrase: ByteArray,
   countAttempt: Boolean = true,
+  legacyPassphrase: () -> LegacyPassphrase = { LegacyPassphrase.None },
 ): List<LegacyMigrationOutcome> {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   return DATABASE_PREV_NAMES.mapNotNull { dbName ->
@@ -119,43 +130,60 @@ internal suspend fun migrateDataFromPrevDatabase(
       Timber.d("no previous database $dbFile found")
       return@mapNotNull null
     }
-    val startedAt = System.currentTimeMillis()
-    val attempt = if (countAttempt) prefs.getInt(attemptsKey(dbName), 0) + 1 else 0
-    if (countAttempt) prefs.edit().putInt(attemptsKey(dbName), attempt).commit()
-
-    val report: Result<MigrationReport> = runCatching {
-      val prevDb = checkNotNull(openReadOnlyDatabase(dbFile, passphrase)) { "cannot open previous database $dbFile" }
+    migrateLegacyFile(dbFile, prefs, countAttempt) {
+      val prevDb = checkNotNull(openReadOnlyDatabase(dbFile, passphrase, legacyPassphrase)) { "cannot open previous database $dbFile" }
       prevDb.use { it.migrateDataTo(currentDatabase).getOrThrow() }
-    }.onFailure { e ->
-      Timber.e(e, "error migrating data from previous database $dbName: ${e.message}")
     }
-
-    val exhausted = attempt >= LEGACY_MAX_ATTEMPTS
-    val result = when {
-      report.getOrNull()?.isComplete == true -> LegacyMigrationOutcome.Result.COMPLETE
-      report.isSuccess -> if (exhausted) LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP else LegacyMigrationOutcome.Result.PARTIAL_RETRY
-      else -> if (exhausted) LegacyMigrationOutcome.Result.FAILED_GAVE_UP else LegacyMigrationOutcome.Result.FAILED_RETRY
-    }
-    when (result) {
-      LegacyMigrationOutcome.Result.PARTIAL_RETRY, LegacyMigrationOutcome.Result.FAILED_RETRY ->
-        Timber.w("previous database $dbName kept for retry ($result, attempt $attempt): ${report.getOrNull()}")
-
-      else -> {
-        Timber.i("previous database $dbName migrated ($result): ${report.getOrNull()}, move to quarantine...")
-        // A failed move leaves the file in place: the (idempotent) migration simply runs again.
-        runCatching { quarantineLegacyDatabase(dbFile) }
-          .onSuccess { prefs.edit().remove(attemptsKey(dbName)).commit() }
-          .onFailure { e -> Timber.e(e, "failed to quarantine previous database $dbName: ${e.message}") }
-      }
-    }
-    LegacyMigrationOutcome(
-      sourceName = dbName,
-      result = result,
-      report = report.getOrNull(),
-      attempt = attempt,
-      durationMs = System.currentTimeMillis() - startedAt,
-    )
   }
+}
+
+/** One run of [migrate] over [dbFile]: counts the attempt in [prefs] and decides whether the file stays or goes to quarantine. */
+internal suspend fun migrateLegacyFile(
+  dbFile: File,
+  prefs: SharedPreferences,
+  countAttempt: Boolean,
+  migrate: suspend () -> MigrationReport,
+): LegacyMigrationOutcome {
+  val dbName = dbFile.name
+  val startedAt = System.currentTimeMillis()
+  val attempt = if (countAttempt) prefs.getInt(attemptsKey(dbName), 0) + 1 else 0
+  if (countAttempt) prefs.edit().putInt(attemptsKey(dbName), attempt).commit()
+
+  val report: Result<MigrationReport> = runCatching { migrate() }.onFailure { e ->
+    Timber.e(e, "error migrating data from previous database $dbName: ${e.message}")
+  }
+
+  val waitsForKey = report.exceptionOrNull() as? LegacyPassphraseUnavailableException
+  // Counted before the run, so that a crash counts; this one has not tried anything.
+  if (waitsForKey != null && countAttempt) prefs.edit().putInt(attemptsKey(dbName), attempt - 1).commit()
+
+  val exhausted = attempt >= LEGACY_MAX_ATTEMPTS
+  val result = when {
+    waitsForKey != null -> LegacyMigrationOutcome.Result.WAITING_FOR_KEY
+    report.getOrNull()?.isComplete == true -> LegacyMigrationOutcome.Result.COMPLETE
+    report.isSuccess -> if (exhausted) LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP else LegacyMigrationOutcome.Result.PARTIAL_RETRY
+    else -> if (exhausted) LegacyMigrationOutcome.Result.FAILED_GAVE_UP else LegacyMigrationOutcome.Result.FAILED_RETRY
+  }
+  when (result) {
+    LegacyMigrationOutcome.Result.PARTIAL_RETRY, LegacyMigrationOutcome.Result.FAILED_RETRY, LegacyMigrationOutcome.Result.WAITING_FOR_KEY ->
+      Timber.w("previous database $dbName kept for retry ($result, attempt $attempt): ${report.getOrNull()}")
+
+    else -> {
+      Timber.i("previous database $dbName migrated ($result): ${report.getOrNull()}, move to quarantine...")
+      // A failed move leaves the file in place: the (idempotent) migration simply runs again.
+      runCatching { quarantineLegacyDatabase(dbFile) }
+        .onSuccess { prefs.edit().remove(attemptsKey(dbName)).commit() }
+        .onFailure { e -> Timber.e(e, "failed to quarantine previous database $dbName: ${e.message}") }
+    }
+  }
+  return LegacyMigrationOutcome(
+    sourceName = dbName,
+    result = result,
+    report = report.getOrNull(),
+    attempt = if (waitsForKey == null) attempt else 0,
+    durationMs = System.currentTimeMillis() - startedAt,
+    cause = waitsForKey,
+  )
 }
 
 /**

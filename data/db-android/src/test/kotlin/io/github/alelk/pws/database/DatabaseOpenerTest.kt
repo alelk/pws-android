@@ -8,6 +8,7 @@ import io.github.alelk.pws.database.security.Keystore
 import io.github.alelk.pws.database.security.STORED_PASSPHRASE
 import io.github.alelk.pws.database.security.Stored
 import io.github.alelk.pws.database.security.V1
+import io.github.alelk.pws.database.security.passphraseOrThrow
 import io.github.alelk.pws.database.security.withoutConstructor
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
@@ -341,7 +342,7 @@ private class Phone(
   }
 
   private fun newOpener() = DatabaseOpener(
-    keys = { installation.keys().getOrCreatePassphrase() },
+    keys = { installation.keys().passphrase().passphraseOrThrow() },
     openDatabase = ::make,
     files = DatabaseFiles(main),
   )

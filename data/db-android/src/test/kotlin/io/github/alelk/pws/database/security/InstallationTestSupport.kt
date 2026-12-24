@@ -1,6 +1,8 @@
 package io.github.alelk.pws.database.security
 
+import android.content.SharedPreferences
 import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.io.File
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import java.util.Base64
@@ -42,10 +44,14 @@ internal class Installation(
   private val v1: V1 = V1.None,
   private val keystore: Keystore = Keystore.Works,
   failures: Int = Int.MAX_VALUE,
+  storageFile: File = File("no such file"),
   private val databaseExists: () -> Boolean = { database },
 ) {
   val vault = FakeVault(keystore, failures)
-  val storage = FakeStorage(v1)
+  val storage = FakeStorage(v1, storageFile)
+
+  /** How many times `DatabaseKeys` has waited before asking again. */
+  var pauses = 0
 
   /** Every passphrase made, with the answer to "was there a database at that moment". */
   val generated = mutableListOf<Pair<String, Boolean>>()
@@ -63,11 +69,11 @@ internal class Installation(
     }
   }
 
-  private val firstValue: String? = storage.onDisk.values.singleOrNull()
+  private val firstValue: String? = storage.onDisk.values.singleOrNull() as String?
   private val firstKey: SecretKey? = vault.keys[DatabaseKeys.KEYSTORE_ALIAS]
 
   /** As the app makes it: a new one for every question. */
-  fun keys() = DatabaseKeys(vault, storage, databaseExists, generate = ::generateAndNote)
+  fun keys() = DatabaseKeys(vault, storage, databaseExists, generate = ::generateAndNote, pause = { pauses++ })
 
   private fun generateAndNote(): String = "new-passphrase-${generated.size + 1}".also { generated += it to databaseExists() }
 
@@ -152,44 +158,100 @@ internal class FakeVault(private val trouble: Keystore, private var failures: In
   }
 }
 
-/**
- * Like `SharedPreferences`: a value that could not be written ([canWrite]) stays in the memory of the process, and only
- * [restart] shows what is on the disk.
- */
-internal class FakeStorage(var v1: V1) : KeyStorage {
-  val onDisk = linkedMapOf<String, String>()
-  private var inMemory = mapOf<String, String>()
-  var canWrite = true
+/** The storage of the app over [FakePreferences]; only the reader of v1 is not the real one. */
+internal class FakeStorage private constructor(private val prefs: FakePreferences, private val legacy: FakeLegacyStorage, file: File) :
+  KeyStorage by PreferencesKeyStorage(prefs, file, legacy, encode = { it.toBase64() }, decode = { Base64.getDecoder().decode(it) }) {
+  constructor(v1: V1, file: File) : this(FakePreferences(), FakeLegacyStorage(v1), file)
+
+  val onDisk: MutableMap<String, Any> get() = prefs.onDisk
+  var canWrite by prefs::canWrite
+  var cutsShort by prefs::cutsShort
+  var v1 by legacy::v1
+  val legacyReads by legacy::reads
 
   fun put(value: String) {
     onDisk[VALUE] = value
     restart()
   }
 
-  fun restart() {
-    inMemory = onDisk.toMap()
-  }
-
-  override fun read(): ByteArray? = inMemory[VALUE]?.let { Base64.getDecoder().decode(it) }
-
-  override fun write(encryptedPassphrase: ByteArray) {
-    inMemory = inMemory + (VALUE to encryptedPassphrase.toBase64())
-    if (canWrite) {
-      onDisk.clear()
-      onDisk.putAll(inMemory)
-    }
-  }
-
-  override fun readLegacy(): String? = when (v1) {
-    V1.None, V1.Hidden -> null
-    V1.Readable -> V1_PASSPHRASE
-    V1.Throws -> throw SecurityException("Could not decrypt value.")
-  }
+  fun restart() = prefs.restart()
 
   private companion object {
     const val VALUE = "db_passphrase"
   }
 }
+
+internal class FakeLegacyStorage(var v1: V1) : LegacyKeyStorage {
+  /** How many times the library that reads v1 was called: it touches Keystore. */
+  var reads = 0
+
+  override fun hasLegacy(): Boolean = v1 != V1.None
+
+  override fun readLegacy(): String? {
+    reads++
+    return when (v1) {
+      V1.None, V1.Hidden -> null
+      V1.Readable -> V1_PASSPHRASE
+      V1.Throws -> throw SecurityException("Could not decrypt value.")
+    }
+  }
+}
+
+/**
+ * Like `SharedPreferences`: a value that could not be written ([canWrite]) stays in the memory of the process, and only
+ * [restart] shows what is on the disk.
+ */
+internal class FakePreferences : SharedPreferences {
+  val onDisk = linkedMapOf<String, Any>()
+  private var inMemory = mapOf<String, Any>()
+  var canWrite = true
+
+  /** What is written is read back without its end. */
+  var cutsShort = false
+
+  fun restart() {
+    inMemory = onDisk.toMap()
+  }
+
+  override fun getAll(): Map<String, *> = inMemory
+  override fun contains(key: String): Boolean = key in inMemory
+  override fun getString(key: String, defValue: String?): String? = inMemory[key] as String? ?: defValue
+  override fun getInt(key: String, defValue: Int): Int = inMemory[key] as Int? ?: defValue
+  override fun getStringSet(key: String, defValues: Set<String>?) = notUsed()
+  override fun getLong(key: String, defValue: Long) = notUsed()
+  override fun getFloat(key: String, defValue: Float) = notUsed()
+  override fun getBoolean(key: String, defValue: Boolean) = notUsed()
+  override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = notUsed()
+  override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = notUsed()
+
+  override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+    private val changes = linkedMapOf<String, Any?>()
+
+    override fun putString(key: String, value: String?) = apply { changes[key] = if (cutsShort) value?.dropLast(BASE64_BLOCK) else value }
+    override fun putInt(key: String, value: Int) = apply { changes[key] = value }
+    override fun remove(key: String) = apply { changes[key] = null }
+    override fun putStringSet(key: String, values: Set<String>?) = notUsed()
+    override fun putLong(key: String, value: Long) = notUsed()
+    override fun putFloat(key: String, value: Float) = notUsed()
+    override fun putBoolean(key: String, value: Boolean) = notUsed()
+    override fun clear() = notUsed()
+
+    override fun commit(): Boolean {
+      inMemory = (inMemory + changes).mapNotNull { (name, value) -> value?.let { name to it } }.toMap()
+      if (canWrite) {
+        onDisk.clear()
+        onDisk.putAll(inMemory)
+      }
+      return canWrite
+    }
+
+    override fun apply() = error("apply() does not tell whether the value is on the disk")
+  }
+
+  private fun notUsed(): Nothing = throw UnsupportedOperationException()
+}
+
+private const val BASE64_BLOCK = 4
 
 private fun newSecretKey(): SecretKey = SecretKeySpec(Random.nextBytes(32), "AES")
 

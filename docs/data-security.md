@@ -38,11 +38,28 @@ type it is plain SQLite.
 **Passphrase** (`data/db-android/…/security/KeyManager.kt`):
 
 - 32 random bytes as 64 hex characters, made at the first launch;
-- encrypted with the AES-256-GCM key `pws_db_master_key` of Android Keystore; IV + ciphertext are kept in the
-  `SharedPreferences` file `pws_db_security_v2` (written with `apply()`);
-- if that file has no passphrase, the one of older versions is read from the `EncryptedSharedPreferences` file
-  `pws_db_security`. **Any** error of this read means a new passphrase;
-- an error of decrypting the stored passphrase is not handled: the database does not open and the app does not start.
+- encrypted with an AES-256-GCM key of Android Keystore; IV + ciphertext are kept in the `SharedPreferences` file
+  `pws_db_security_v2`: entry `db_passphrase`, the alias of its key in `db_passphrase_alias` (no such entry —
+  `pws_db_master_key`). Written with `commit()`; a passphrase that did not get to the disk is not used for a new database;
+- versions up to 3.2.x kept it in the `EncryptedSharedPreferences` file `pws_db_security` (v1). It is only read, never
+  written, and its Keystore master key is never made anew.
+
+**Which passphrase is used** (`DatabaseKeys.kt`, locked by `DatabaseKeysTest`). The rule: **a new passphrase is made only when
+there is no `pws.db`** (an empty file is no database).
+
+| Stored passphrase               | With a database                                                             | Without one                      |
+|---------------------------------|-----------------------------------------------------------------------------|----------------------------------|
+| decrypted                       | it                                                                          | it                               |
+| refused for good, or damaged    | v1 if it is readable, nothing is written; else **lost**                     | v1 if it is readable, else a new one |
+| any other error, 3 attempts     | **unavailable**                                                             | the same                         |
+| none                            | v1 if it is readable, saved if possible; v1 not readable — **unavailable**; no v1 — **lost** | the same    |
+| the file was not read           | **unavailable**                                                             | the same                         |
+
+"Refused for good" is `AEADBadTagException` and `KeyPermanentlyInvalidatedException`; "no such key" is not, Android says so
+after any error of Keystore. *Lost* and *unavailable* change nothing on the phone, and the app does not start.
+
+A passphrase that gives way to a new one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
+one gets a key under a new alias.
 
 A database file that does not open is deleted only if its schema was never finished (`user_version = 0` with schema objects,
 `discardHalfCreatedDatabase`); any other file stays.
@@ -56,10 +73,11 @@ The database and both passphrase files are excluded from Android backup and devi
 ## Legacy database files
 
 Older versions and the RuStore fork used other file names (`DATABASE_PREV_NAMES` in `migrateDataFromPrevDatabase.kt`): plain
-SQLite, and `pws.3.2.3.db` encrypted with the device passphrase. At startup, before anything installs books, their user data is
+SQLite, and `pws.3.2.3.db` encrypted with the device passphrase: the present one is tried first, then v1. While v1 is there
+and cannot be read, the file waits and no attempt is counted. At startup, before anything installs books, their user data is
 copied into `pws.db`. A source file is not deleted: it is moved to `databases/legacy-migrated/` once everything has matched,
 or after 5 attempts.
 
 ---
 
-Last reviewed: 2026-12-23 (user data safety, stage 18.3)
+Last reviewed: 2026-12-23 (user data safety, stage 20.2)

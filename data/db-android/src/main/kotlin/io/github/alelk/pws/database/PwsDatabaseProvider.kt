@@ -3,6 +3,8 @@ package io.github.alelk.pws.database
 import android.content.Context
 import androidx.room.Room
 import io.github.alelk.pws.database.security.KeyManager
+import io.github.alelk.pws.database.security.LegacyPassphrase
+import io.github.alelk.pws.database.security.passphraseOrThrow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -20,7 +22,7 @@ object PwsDatabaseProvider {
   private fun newOpener(context: Context): DatabaseOpener<PwsDatabase> {
     System.loadLibrary("sqlcipher")
     return DatabaseOpener(
-      keys = { if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0) },
+      keys = { if (BuildConfig.DB_ENCRYPTED) KeyManager.keys(context).passphrase().passphraseOrThrow() else ByteArray(0) },
       openDatabase = { passphrase -> buildDatabase(context, passphrase) },
       files = DatabaseFiles(context.getDatabasePath(DATABASE_NAME)),
     )
@@ -47,8 +49,14 @@ object PwsDatabaseProvider {
   suspend fun runLegacyMigration(context: Context, database: PwsDatabase, countAttempt: Boolean = true): List<LegacyMigrationOutcome> =
     legacyMigrationMutex.withLock {
       if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
-      val passphrase = if (BuildConfig.DB_ENCRYPTED) KeyManager.getOrCreatePassphrase(context) else ByteArray(0)
-      migrateDataFromPrevDatabase(context, database, passphrase, countAttempt)
+      val keys = if (BuildConfig.DB_ENCRYPTED) KeyManager.keys(context) else null
+      migrateDataFromPrevDatabase(
+        context = context,
+        currentDatabase = database,
+        passphrase = keys?.passphrase()?.passphraseOrThrow() ?: ByteArray(0),
+        legacyPassphrase = { keys?.legacyPassphrase() ?: LegacyPassphrase.None },
+        countAttempt = countAttempt,
+      )
     }
 
   /**

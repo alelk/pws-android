@@ -40,7 +40,7 @@ class OneDoorToDatabaseTest :
       }
     }
 
-    // PENDING(20.3): today the opener and the legacy migration each ask for it, and each may make a new one.
+    // PENDING(20.3): today the opener and the legacy migration each ask for it.
     xtest("[PENDING(20.3)] the passphrase is taken in one place") {
       users(TAKES_PASSPHRASE).values.sum() shouldBe 1
     }
@@ -92,7 +92,7 @@ private val DOORS = listOf(
   Door(
     "reads Keystore or the passphrase of older versions",
     Regex(""""AndroidKeyStore"|\bEncryptedSharedPreferences\s*\.\s*create\b|\bMasterKey\s*\.\s*Builder\b"""),
-    mapOf("KeyManager.kt" to (3 to "the Android side of DatabaseKeys")),
+    mapOf("KeyManager.kt" to (2 to "the Android side of DatabaseKeys; `MasterKey.Builder` would make a new key over the old one")),
   ),
   Door(
     "decides how the database is opened",

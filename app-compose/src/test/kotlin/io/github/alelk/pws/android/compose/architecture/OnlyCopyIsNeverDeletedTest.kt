@@ -147,11 +147,8 @@ private val KNOWN: List<Place> = listOf(
     "dbFile.parentFile?.listFiles { file -> file.name.startsWith(\"\${dbFile.name}-mj\") }?.forEach { it.delete() }",
     HALF_CREATED,
   ),
-  Place("KeyManager.kt", "prefs.edit().putString(KEY_PREF, passphrase).apply()", "only tests call it; goes away in step 20.2"),
-  Place(
-    "KeyManager.kt",
-    "prefs.edit().putString(KEY_PREF, Base64.encodeToString(encryptedPassphrase, Base64.DEFAULT)).apply()",
-    "called only when nothing is stored",
-  ),
-  Place("KeyManager.kt", "}.generateKey(),", "NOT SAFE: one wrong \"no such key\" of Keystore replaces the key (K3); step 20.2"),
+  Place("KeyManager.kt", ".putString(KEY_PREF + suffix, old)", "the first `.old.<n>` that is not taken"),
+  Place("KeyManager.kt", ".putString(KEY_PREF, encode(passphrase.encrypted))", "the old value goes to `db_passphrase.old.<n>` in the same commit"),
+  Place("KeyManager.kt", ".putString(KEY_PREF, old)", "the new value did not get to the disk: the old one is put back into the memory"),
+  Place("KeyManager.kt", "}.generateKey(),", "DatabaseKeys.save() gives only an alias that no stored value, present or old, refers to"),
 )

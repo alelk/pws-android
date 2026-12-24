@@ -66,6 +66,7 @@ class LegacyMigrationGateTest :
         listOf(
           LegacyMigrationOutcome("pws.2.3.0.db", LegacyMigrationOutcome.Result.PARTIAL_RETRY, report, attempt = 1, durationMs = 120),
           LegacyMigrationOutcome("pws.2.0.0.db", LegacyMigrationOutcome.Result.FAILED_GAVE_UP, null, attempt = 5, durationMs = 7),
+          LegacyMigrationOutcome("pws.3.2.3.db", LegacyMigrationOutcome.Result.WAITING_FOR_KEY, null, attempt = 0, durationMs = 3),
         ),
       )
       events shouldContainExactly listOf(
@@ -85,7 +86,15 @@ class LegacyMigrationGateTest :
           "attempt" to 5,
           "duration_ms" to 7L,
         ),
+        "legacy_migration" to mapOf(
+          "source" to "pws.3.2.3.db",
+          "result" to "waiting_for_key",
+          "items_found" to null,
+          "items_migrated" to null,
+          "attempt" to 0,
+          "duration_ms" to 3L,
+        ),
       )
-      errors shouldContainExactly listOf("legacy_migration_gave_up")
+      errors shouldContainExactly listOf("legacy_migration_gave_up", "legacy_migration_waiting_for_key")
     }
   })

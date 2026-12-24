@@ -46,5 +46,6 @@ private val PINNED_STORAGE_NAMES: Map<String, String> =
     "pws_db_security_v2" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
     "pws_db_security" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
     "db_passphrase" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
+    "db_passphrase_alias" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
     "pws_db_master_key" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/DatabaseKeys.kt",
   )
