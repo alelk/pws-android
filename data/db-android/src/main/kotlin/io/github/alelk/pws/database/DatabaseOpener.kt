@@ -6,6 +6,7 @@ import io.github.alelk.pws.database.security.DatabaseKey
 import io.github.alelk.pws.database.security.PassphraseNotSavedException
 import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import timber.log.Timber
+import java.io.File
 
 /**
  * Opens the database once and remembers it. A failure is an answer with a reason, not an exception: what has been made is
@@ -35,14 +36,28 @@ internal class DatabaseOpener<D : Any>(
     opened?.let { DatabaseOpening.Ready(it.database) } ?: attempt()
   }
 
+  /**
+   * The user starts afresh: the files of the database that does not open are moved away and kept, then [renewKey] makes a passphrase
+   * for the next one. Null when both are done; what has been moved stays so when only the passphrase has failed, and [open] goes on
+   * from there. Never with an open database.
+   */
+  @Suppress("TooGenericExceptionCaught") // like in attempt()
+  fun setAside(renewKey: () -> DatabaseKey, rename: (File, File) -> Boolean = File::renameTo): DatabaseOpening.Failed? = synchronized(this) {
+    check(opened == null) { "the database is open" }
+    try {
+      files.setAside(rename)
+      renewKey().refusal()
+    } catch (e: Exception) {
+      DatabaseOpening.Failed(e.failure(), e)
+    }.also { if (it != null) Timber.e(it.cause, "the database was not set aside: ${it.reason}") }
+  }
+
   @Suppress("TooGenericExceptionCaught") // whatever the driver, Room or Keystore throws is the answer
   private fun attempt(): DatabaseOpening<D> = try {
     files.ensureDirectory()
-    when (val key = keys()) {
-      is DatabaseKey.Ready -> openWith(key.passphrase)
-      is DatabaseKey.Lost -> DatabaseOpening.Failed(DatabaseFailure.KeyLost, key.cause)
-      is DatabaseKey.Unavailable -> DatabaseOpening.Failed(key.failure(), key.cause)
-    }
+    files.settle()
+    val key = keys()
+    if (key is DatabaseKey.Ready) openWith(key.passphrase) else checkNotNull(key.refusal())
   } catch (e: Exception) {
     DatabaseOpening.Failed(e.failure(), e)
   }.also { if (it is DatabaseOpening.Failed) Timber.e(it.cause, "the database did not open: ${it.reason}") }
@@ -61,8 +76,13 @@ internal class DatabaseOpener<D : Any>(
   }
 }
 
-private fun DatabaseKey.Unavailable.failure(): DatabaseFailure =
-  if (cause is PassphraseNotSavedException) DatabaseFailure.NoSpace else DatabaseFailure.KeyUnavailable
+/** Null: there is a passphrase. */
+private fun DatabaseKey.refusal(): DatabaseOpening.Failed? = when (this) {
+  is DatabaseKey.Ready -> null
+  is DatabaseKey.Lost -> DatabaseOpening.Failed(DatabaseFailure.KeyLost, cause)
+  is DatabaseKey.Unavailable ->
+    DatabaseOpening.Failed(if (cause is PassphraseNotSavedException) DatabaseFailure.NoSpace else DatabaseFailure.KeyUnavailable, cause)
+}
 
 /** Only what is known to be final is [DatabaseFailure.Unreadable]: it offers the user to start afresh at once. */
 private fun Exception.failure(): DatabaseFailure {

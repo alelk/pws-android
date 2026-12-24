@@ -79,12 +79,19 @@ bundles (see [`data-security.md`](data-security.md)).
 |-----------------------|-----------------------------------------|-------------------------------------------------|
 | `Opening`             | an empty screen in the user's theme     | waits up to 20 s, then writes nothing           |
 | `Ready`               | the app                                 | writes the copy                                 |
-| `Failed(reason, n)`   | "Your data could not be opened", "Try again" | nothing: the copy in the cloud stays       |
+| `Failed(reason, n)`   | why, "Try again", sometimes "Start afresh" | nothing: the copy in the cloud stays         |
 | `Broken(error)`       | throws it: no native library            | nothing                                         |
 
 Reasons (`DatabaseFailure`): `NoSpace` — the disk is full, also when the passphrase could not be saved; `KeyLost`; `Unreadable` — not a
 database for this passphrase, damaged, or a schema refused by Room; `KeyUnavailable` — anything else, a later attempt may succeed.
-`n` is the number of failed launches in a row (`SharedPreferences` `pws_database_open`), `Ready` resets it.
+`n` is the number of failed launches in a row (`SharedPreferences` `pws_database_open`), `Ready` resets it. Only launches whose failure was on
+the screen are counted: the process may have been started for a cloud backup alone.
+
+**"Start afresh"** (`DatabaseStartup.startAfresh`, under the same lock as the startup) is offered at once for `KeyLost` and `Unreadable`, from
+the third launch for `KeyUnavailable`, never for `NoSpace`, and not while the safety copy cannot be read. After a confirmation: the safety copy →
+`PendingRestore`; `PwsDatabaseProvider.setAside` (the database goes to `databases/unopened/<time>/`, a new passphrase is made); the startup
+from step 1. The confirmation holds for the failure it was given on: a second tap does nothing. What survives a cut:
+[`data-security.md`](data-security.md).
 
 ---
 

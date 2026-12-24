@@ -160,7 +160,7 @@ internal class FakeVault(private val trouble: Keystore, private var failures: In
 
 /** The storage of the app over [FakePreferences]; only the reader of v1 is not the real one. */
 internal class FakeStorage private constructor(private val prefs: FakePreferences, private val legacy: FakeLegacyStorage, file: File) :
-  KeyStorage by PreferencesKeyStorage(prefs, file, legacy, encode = { it.toBase64() }, decode = { Base64.getDecoder().decode(it) }) {
+  KeyStorage by PreferencesKeyStorage(prefs, file, legacy, copiesOf(file), encode = { it.toBase64() }, decode = { Base64.getDecoder().decode(it) }) {
   constructor(v1: V1, file: File) : this(FakePreferences(), FakeLegacyStorage(v1), file)
 
   val onDisk: MutableMap<String, Any> get() = prefs.onDisk
@@ -180,6 +180,9 @@ internal class FakeStorage private constructor(private val prefs: FakePreference
     const val VALUE = "db_passphrase"
   }
 }
+
+/** Where the copies of [file], the file of the passphrase, are put. */
+internal fun copiesOf(file: File) = File("${file.path}.copies")
 
 internal class FakeLegacyStorage(var v1: V1) : LegacyKeyStorage {
   /** How many times the library that reads v1 was called: it touches Keystore. */

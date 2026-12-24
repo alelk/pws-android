@@ -25,15 +25,24 @@ object PwsDatabaseProvider {
   /** Blocks: Keystore, the disk, migrations of the schema. The native library that is not there is an `Error`, not an answer. */
   fun open(context: Context): DatabaseOpening<PwsDatabase> = door(context).opener.open()
 
+  /**
+   * The user starts afresh: `pws.db` that does not open goes to `databases/unopened/<time>/` and a new passphrase takes the place of the
+   * stored one; nothing is deleted. Null when it is done, then comes [open]. Only `DatabaseStartup` may call it: the copy of the user's
+   * data must have been handed over by then.
+   */
+  fun setAside(context: Context): DatabaseOpening.Failed? = door(context).run {
+    opener.setAside(renewKey = { keys()?.renew() ?: DatabaseKey.Ready(ByteArray(0)) })
+  }
+
   /** Throws when the database is not open. */
-  fun getDatabase(): PwsDatabase = opened().database
+  fun getDatabase(): PwsDatabase = opened.database
 
   val isOpen: Boolean get() = door?.opener?.opened != null
 
   /** Is there a file of the database on the disk; an empty one does not count. */
   fun databaseExists(context: Context): Boolean = files(context).exists()
 
-  private fun opened(): DatabaseOpener.Opened<PwsDatabase> = checkNotNull(door?.opener?.opened) { "the database is not open" }
+  private val opened: DatabaseOpener.Opened<PwsDatabase> get() = checkNotNull(door?.opener?.opened) { "the database is not open" }
 
   private fun door(context: Context): Door = door ?: synchronized(this) {
     door ?: newDoor(context.applicationContext).also { door = it }
@@ -75,11 +84,11 @@ object PwsDatabaseProvider {
    */
   suspend fun runLegacyMigration(context: Context, countAttempt: Boolean = true): List<LegacyMigrationOutcome> = legacyMigrationMutex.withLock {
     if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
-    val opened = opened()
+    val current = opened
     migrateDataFromPrevDatabase(
       context = context,
-      currentDatabase = opened.database,
-      passphrase = opened.passphrase,
+      currentDatabase = current.database,
+      passphrase = current.passphrase,
       legacyPassphrase = { door?.keys?.invoke()?.legacyPassphrase() ?: LegacyPassphrase.None },
       countAttempt = countAttempt,
     )

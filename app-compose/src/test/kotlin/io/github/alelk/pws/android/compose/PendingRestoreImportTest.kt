@@ -309,6 +309,11 @@ class PendingRestoreImportTest :
       phone.files() shouldBe before
     }
 
+    test("what add has written is read back: a disk that gives another text back is an error") {
+      val phone = Phone(tempdir())
+      shouldThrow<IOException> { phone.appWhoseDiskLies().add(picked, newWins = true) }
+    }
+
     test("nothing to add - no file") {
       val phone = Phone(tempdir())
       phone.app().add(Backup(metadata = METADATA, favorites = emptyList()), newWins = true)

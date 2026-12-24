@@ -57,10 +57,12 @@ there is no `pws.db`** (an empty file is no database).
 
 "Refused for good" is `AEADBadTagException` and `KeyPermanentlyInvalidatedException`; "no such key" is not, Android says so
 after any error of Keystore. *Lost* and *unavailable* change nothing on the phone; the app shows "Your data could not be opened" with
-"Try again" instead of its screens.
+"Try again" instead of its screens, and offers "Start afresh" (below).
 
 A passphrase that gives way to a new one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
-one gets a key under a new alias.
+one gets a key under a new alias. Before that the whole file `pws_db_security_v2.xml` is copied to
+`databases/unopened/pws_db_security_v2.<n>.xml`: over a file that was not read, Android writes as if it had been empty. The aliases named
+in the copies are taken too, so the key of a copied passphrase is never replaced.
 
 A database file that does not open is deleted only if its schema was never finished (`user_version = 0` with schema objects,
 `discardHalfCreatedDatabase`); any other file stays.
@@ -69,11 +71,26 @@ The database and both passphrase files are excluded from Android backup and devi
 `data_extraction_rules.xml`): the Keystore key does not leave the device. User data travels as a YAML copy made by
 `PwsBackupAgent`, not encrypted by the app.
 
+### "Start afresh"
+
+Only by the user's decision, confirmed in a dialog. Offered at once when the passphrase is lost or the file cannot be read; when
+Keystore does not answer — from the third launch in a row on which the user saw the failure; never when the disk is full. The order
+(`DatabaseStartup.startAfresh`):
+
+1. the safety copy is handed over to the pending restore and read back. It could not be → nothing else is done;
+2. `pws.db-*`, then `pws.db` are renamed into `databases/unopened/moving/`, and the directory is renamed to `databases/unopened/<time>/`;
+3. a new passphrase, under a new alias; the old one, its key and the copy of the file stay;
+4. the startup from the beginning.
+
+Nothing is deleted, and the app never reads `unopened/<time>/`. A move that was cut off is settled before the next opening
+(`DatabaseFiles.settle`): `pws.db` still in its place → its side files come back, because without the `-wal` the last changes would be lost;
+otherwise the move is finished.
+
 ### Safety copy of the user's data
 
 `filesDir/user_data_safety_copy.yaml` (`SafetyCopy.kt`): the same YAML as every other copy — the database plus what still waits in the
 pending restore — **not encrypted by the app**, readable only by the app itself (and by whoever has root or a debuggable build). It is written
-after the user leaves the app and is read at a startup that finds no `pws.db`. The app does not send it anywhere; it is not part of the
+after the user leaves the app and is read at a startup that finds no `pws.db` and when the user starts afresh. The app does not send it anywhere; it is not part of the
 key/value cloud backup, and the system's device-to-device transfer takes it to a new phone (no rule excludes it). A copy that cannot be
 read whole is kept as `user_data_safety_copy.unreadable-<versionCode>.yaml` before a new one takes its place.
 
@@ -89,4 +106,4 @@ or after 5 attempts.
 
 ---
 
-Last reviewed: 2026-12-24 (user data safety, stage 20.4)
+Last reviewed: 2026-12-24 (user data safety, stage 20.5)

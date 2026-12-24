@@ -262,12 +262,14 @@ private class InstalledApp(private val dir: File) {
         safetyCopy = { copy.restorable() },
         restoreLater = { pending.add(it, newWins = true) },
         open = { DatabaseOpening.Ready("database") },
+        setAside = { error("nobody has asked for it") },
         preparePendingRestore = { pending.prepare() },
         flavorTasks = {},
         migrateLegacyDatabases = { emptyList() },
       ),
       migrationDone = CompletableDeferred(),
       failedLaunches = object : FailedLaunches {
+        override fun count() = 0
         override fun add() = 1
         override fun reset() = Unit
       },

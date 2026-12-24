@@ -23,7 +23,7 @@
 | `pending_user_restore.superseded-<K>.yaml`     | a newer copy came instead of it, or not all of it could be read. The app never reads it     |
 | `pending_user_restore.original-next.yaml`      | the app was killed while it was looking at a file of 3.4.0–3.8.1; the next launch goes on   |
 | `pending_user_restore.rest-next.yaml`          | the app was killed during a restore; the next launch deletes it and repeats the pass        |
-| `user_data_safety_copy.yaml`                   | the database plus the pending file, written after leaving the app; read when `pws.db` is gone |
+| `user_data_safety_copy.yaml`                   | the database plus the pending file, written after leaving the app; read when `pws.db` is gone or set aside |
 | `user_data_safety_copy.unreadable-<N>.yaml`    | the version with `versionCode` N replaced a copy it could not read whole. Never read        |
 
 A manual import uses the same files: records of missing books go to `pending_user_restore.yaml` and wait there. A copy that goes to the

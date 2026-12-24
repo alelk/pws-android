@@ -112,7 +112,7 @@ private fun Backup.madeAt(other: Backup.Metadata): Backup = copy(metadata = meta
  * A copy is empty without an edited song, a favorite, a view and a tag of the user's own. Priorities of books, the theme and the songs
  * of built-in tags are there without the user having made anything.
  */
-private fun Backup.hasUserData(): Boolean =
+internal fun Backup.hasUserData(): Boolean =
   !songs.isNullOrEmpty() || !favorites.isNullOrEmpty() || !history.isNullOrEmpty() || tags.orEmpty().any { !it.predefined }
 
 private fun Backup.encode(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)

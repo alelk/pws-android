@@ -50,6 +50,17 @@ class OneDoorToDatabaseTest :
       beforeTheScreen shouldContain "super.onCreate("
       NEED_DATABASE.filter { Regex("""\b$it\b""").containsMatchIn(beforeTheScreen) }.shouldBeEmpty()
     }
+
+    test("the screen shown without a database asks for nothing that needs it, and takes nothing from Koin itself") {
+      val screen = production.single { it.relativePath.endsWith("/DatabaseUnavailableScreen.kt") }.code
+      screen shouldContain "fun DatabaseUnavailableScreen("
+      (NEED_DATABASE + listOf("koin\\w*", "\\w+Repository")).filter { Regex("""\b$it\b""").containsMatchIn(screen) }.shouldBeEmpty()
+      val branch = production.single { it.relativePath.endsWith("/MainActivity.kt") }.code
+        .substringAfter("is DatabaseState.Failed ->").substringBefore("is DatabaseState.Broken ->")
+      branch shouldContain "DatabaseUnavailableScreen("
+      // the preferences, which are not in the database
+      Regex("""\bget\b[^)]*\)""").findAll(branch).map { it.value }.toList() shouldBe listOf("get()")
+    }
   })
 
 private const val FLOOR = 12
@@ -102,7 +113,8 @@ private val DOORS = listOf(
     Regex("""\bPwsDatabaseProvider\s*\.\s*\w+"""),
     mapOf(
       "DatabaseModule.kt" to (1 to "`single<PwsDatabase>`: everybody else gets the open database from Koin"),
-      "StartupModule.kt" to (4 to "the steps of DatabaseStartup: is there a file, open, the legacy migration; is it open - for PendingRestore"),
+      "StartupModule.kt" to
+        (5 to "the steps of DatabaseStartup: is there a file, open, set it aside, the legacy migration; is it open - for PendingRestore"),
       "AndroidAppStartupTasks.kt" to (2 to "the legacy migration after a book is installed"),
       "KeyManager.kt" to (1 to "only the file name"),
     ),

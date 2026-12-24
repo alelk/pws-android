@@ -103,6 +103,9 @@ private const val ATOMIC = "the new content is whole and on the disk; the caller
 private const val HALF_CREATED = "a database without one record: user_version = 0, checked by opening it"
 private const val QUARANTINE = "the source is moved, or copied and then deleted; it stays in legacy-migrated"
 
+private const val SET_ASIDE = "the user's own decision (step 20.5): the files go to `unopened`, only to a name that is not taken; the user's data is in" +
+  " the pending restore by then"
+
 /** A new entry is a decision of the orchestrator of the plan. */
 private val KNOWN: List<Place> = listOf(
   Place("PendingRestore.kt", "files.nextRest.delete()", STAGED, times = 3),
@@ -152,8 +155,21 @@ private val KNOWN: List<Place> = listOf(
     "dbFile.parentFile?.listFiles { file -> file.name.startsWith(\"\${dbFile.name}-mj\") }?.forEach { it.delete() }",
     HALF_CREATED,
   ),
+  Place("DatabaseFiles.kt", "private fun move(from: File, to: File, rename: (File, File) -> Boolean = File::renameTo) {", SET_ASIDE),
+  Place("DatabaseFiles.kt", "if (to.exists() || !rename(from, to)) throw IOException(\"\${from.name} cannot be moved to \$to\")", SET_ASIDE),
+  Place(
+    "DatabaseOpener.kt",
+    "fun setAside(renewKey: () -> DatabaseKey, rename: (File, File) -> Boolean = File::renameTo): DatabaseOpening.Failed? = synchronized(this) {",
+    SET_ASIDE,
+  ),
+  Place("KeyManager.kt", "FileOutputStream(temporary).use {", "a temporary file: the copy of the file of the passphrase"),
+  Place("KeyManager.kt", "temporary.renameTo(copy)", "to a number that no copy has; the file of the passphrase itself stays"),
   Place("KeyManager.kt", ".putString(KEY_PREF + suffix, old)", "the first `.old.<n>` that is not taken"),
-  Place("KeyManager.kt", ".putString(KEY_PREF, encode(passphrase.encrypted))", "the old value goes to `db_passphrase.old.<n>` in the same commit"),
+  Place(
+    "KeyManager.kt",
+    ".putString(KEY_PREF, encode(passphrase.encrypted))",
+    "the old value goes to `db_passphrase.old.<n>` in the same commit; the whole file has been copied",
+  ),
   Place("KeyManager.kt", ".putString(KEY_PREF, old)", "the new value did not get to the disk: the old one is put back into the memory"),
   Place("KeyManager.kt", "}.generateKey(),", "DatabaseKeys.save() gives only an alias that no stored value, present or old, refers to"),
 )

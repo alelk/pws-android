@@ -2,6 +2,7 @@ package io.github.alelk.pws.database.security
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
 import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.shouldBe
 import java.io.File
@@ -21,10 +22,11 @@ class PreferencesKeyStorageTest :
       restart()
     }
 
-    fun storage(prefs: FakePreferences) = PreferencesKeyStorage(
+    fun storage(prefs: FakePreferences, file: File = File("no such file")) = PreferencesKeyStorage(
       prefs,
-      File("no such file"),
+      file,
       FakeLegacyStorage(V1.None),
+      copiesOf(file),
       encode = { Base64.getEncoder().encodeToString(it) },
       decode = { Base64.getDecoder().decode(it) },
     )
@@ -61,6 +63,54 @@ class PreferencesKeyStorageTest :
           storage(prefs).replace(EncryptedPassphrase("new", byteArrayOf(4))) shouldBe false
           prefs.all shouldBe it.toMap()
         }
+      }
+    }
+
+    context("the copy of the present file") {
+      val new = EncryptedPassphrase("new", byteArrayOf(4))
+      fun copies(file: File) = copiesOf(file).listFiles().orEmpty().associate { it.name to it.readText() }
+      fun file(text: String) = File(tempdir(), "keys.xml").apply { writeText(text) }
+
+      test("is made before a passphrase is stored, whether the file was read or not; one of each content") {
+        listOf(preferences(), preferences("db_passphrase" to "AQID")).forEach { prefs ->
+          val file = file("first")
+          repeat(2) { storage(prefs, file).replace(new) shouldBe true }
+          copies(file) shouldBe mapOf("keys.1.xml" to "first")
+          file.writeText("second")
+          storage(prefs, file).replace(new) shouldBe true
+          copies(file) shouldBe mapOf("keys.1.xml" to "first", "keys.2.xml" to "second")
+        }
+      }
+
+      test("is there when the passphrase does not get to the disk") {
+        val file = file("first")
+        storage(preferences().apply { canWrite = false }, file).replace(new) shouldBe false
+        copies(file) shouldBe mapOf("keys.1.xml" to "first")
+      }
+
+      test("cannot be made: nothing is stored") {
+        val file = file("first")
+        copiesOf(file).writeText("a file in the place of the directory")
+        val prefs = preferences("db_passphrase" to "AQID")
+        runCatching { storage(prefs, file).replace(new) }.getOrDefault(false) shouldBe false
+        prefs.onDisk shouldBe mapOf("db_passphrase" to "AQID")
+      }
+
+      test("a file with nothing in it is not copied") {
+        listOf("", "<map />\n").forEach { text ->
+          val file = file(text)
+          storage(preferences(), file).replace(new) shouldBe true
+          copies(file) shouldBe emptyMap()
+        }
+      }
+
+      test("the aliases of a file that was not read are taken, and stay so when only its copy is left") {
+        val file = file("""<string name="db_passphrase_alias">pws_db_master_key.3</string> cut sho""")
+        val taken = setOf("pws_db_master_key", "pws_db_master_key.3")
+        storage(preferences(), file).aliases() shouldBe taken
+        storage(preferences(), file).replace(new)
+        file.writeText("<map />")
+        storage(preferences(), file).aliases() shouldBe taken
       }
     }
 

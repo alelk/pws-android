@@ -191,6 +191,12 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
     return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
   }
 
+  /** What is written loses its end, and nobody says so. */
+  fun appWhoseDiskLies(): PendingRestore {
+    val write: (File, ByteArray) -> Unit = { file, bytes -> writeDurably(file, bytes.copyOf(bytes.size / 2)) }
+    return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)
+  }
+
   fun appThatCannotRead(version: Int, error: Throwable = IllegalArgumentException("bad property")): PendingRestore {
     val read: (String) -> BackupReading = { throw error }
     return PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry, read = read)

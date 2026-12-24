@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -109,7 +110,8 @@ internal class PendingRestore(
 
   /**
    * Leaves [data] to be applied by [apply], next to what is waiting already. Where the two disagree, [newWins] says who is right.
-   * Throws if it could not be written; then the pending file is as it was.
+   * Throws if it could not be written; then the pending file is as it was. What is written is read back: after this the caller may part
+   * with the place where [data] came from.
    *
    * Works without the database too, and never opens it: then no book counts as installed, and a file of 3.8.1 as not applied. It may
    * be applied for the second time, nothing of it is lost.
@@ -119,7 +121,9 @@ internal class PendingRestore(
       makeOurs(if (isDatabaseOpen()) installedBooks else ({ emptySet() }))
       val all = withWaiting(data, newWins)
       if (!files.original.exists()) files.write(files.original, data.toBytes())
-      files.write(files.pending, all.toBytes())
+      val bytes = all.toBytes()
+      files.write(files.pending, bytes)
+      if (!files.pending.readBytes().contentEquals(bytes)) throw IOException("${files.pending.name} is read back as another one")
     }
   }
 

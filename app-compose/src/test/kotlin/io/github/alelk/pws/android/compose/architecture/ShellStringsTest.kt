@@ -63,9 +63,38 @@ class ShellStringsTest :
         }
       }
     }
+
+    test("the texts about a database that does not open: a place for the date where it is needed, and one word per concept") {
+      WORDS_WITHOUT_DATABASE.forEach { (dir, words) ->
+        val xml = File(REPO_ROOT, "app-compose/src/main/res/$dir/strings.xml").readText()
+        val texts = STRING.findAll(xml).associate { it.groupValues[1] to it.groupValues[2] }.filterKeys { it.startsWith("database_") }
+        withClue(dir) {
+          texts.size shouldBe DATABASE_TEXTS
+          texts.filterValues { "%1\$s" in it }.keys shouldBe setOf("database_copy_found", "database_start_afresh_with_copy")
+          listOf("database_copy_found", "database_start_afresh_with_copy", "database_start_afresh_without_copy").forEach { name ->
+            withClue(name) { words.of.filterNot { texts.getValue(name).contains(it, ignoreCase = true) }.shouldBeEmpty() }
+          }
+          texts.filterValues { words.never.containsMatchIn(it) }.keys.shouldBeEmpty()
+        }
+      }
+    }
   })
 
 private val STRING_NAME = Regex("""<string\s+name="([^"]+)"""")
+
+private val STRING = Regex("""<string\s+name="([^"]+)">(.*?)</string>""")
+
+private const val DATABASE_TEXTS = 13
+
+/** [of]: what the user loses or gets back, by the names of the tabs of pws-core `:features`; [never]: other words for the same. */
+private class Words(val of: List<String>, val never: Regex)
+
+private val WORDS_WITHOUT_DATABASE = mapOf(
+  "values" to Words(listOf("favorites", "history", "tags", "edited songs"), Regex("(?iu)categor|label|bookmark|safety")),
+  "values-ru" to Words(listOf("избранно", "истори", "категори", "отредактированны"), Regex("""(?iu)(?<!\p{L})тег|метк|закладк|страховочн""")),
+  "values-uk" to Words(listOf("обран", "історі", "категорі", "відредагован"), Regex("""(?iu)(?<!\p{L})тег|мітк|закладк|вибран|страхов""")),
+  "values-pl" to Words(listOf("ulubion", "histori", "kategori", "edytowan"), Regex("""(?iu)(?<!\p{L})tag|etykiet|zakładk|zbior|bezpieczeństwa""")),
+)
 
 private val PLURALS = Regex("""<plurals\s+name="([^"]+)">(.*?)</plurals>""", RegexOption.DOT_MATCHES_ALL)
 private val PLURAL_FORM = Regex("""<item\s+quantity="([^"]+)">(.*?)</item>""")

@@ -15,6 +15,7 @@ import io.github.alelk.pws.database.security.Stored
 import io.github.alelk.pws.database.security.V1
 import io.github.alelk.pws.database.security.withoutConstructor
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
@@ -36,9 +37,6 @@ import kotlin.concurrent.thread
  *
  * The mine: a database that does not open is a crash at every launch; and the way out of it loses the database, or the copy
  * of the user's data, when it is cut off half-way.
- *
- * `PENDING(20.5)` describes what that step builds. It changes the seam at the end of the file ([startAfresh]), turns `xtest` into
- * `test` and leaves the expectations alone.
  */
 class DatabaseOpenerTest :
   FunSpec({
@@ -216,8 +214,7 @@ class DatabaseOpenerTest :
         Phone(tempdir()).apply { damage() },
       )
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] first the copy is handed over: the old database is in place, no new one is made yet") {
+      test("first the copy is handed over: the old database is in place, no new one is made yet") {
         phones().forEach { phone ->
           phone.launch()
           val (before, madeBefore) = phone.files() to phone.made.size
@@ -227,8 +224,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] every file of the old database stays byte for byte; the new one has a new passphrase") {
+      test("every file of the old database stays byte for byte; the new one has a new passphrase") {
         phones().forEach { phone ->
           phone.launch()
           val old = phone.files()
@@ -241,8 +237,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] the old stored passphrase and its key stay, the new key has another alias") {
+      test("the old stored passphrase and its key stay, the new key has another alias") {
         phones().forEach { phone ->
           phone.launch()
           phone.startAfresh()
@@ -251,8 +246,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] the copy could not be handed over: nothing has happened") {
+      test("the copy could not be handed over: nothing has happened") {
         phones().forEach { phone ->
           phone.launch()
           val before = Triple(phone.files(), phone.installation.snapshot(), phone.made.size)
@@ -261,8 +255,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] cut off at any file: no file is lost, and none is left where SQLite would delete it") {
+      test("cut off at any file: no file is lost, and none is left where SQLite would delete it") {
         for (failAt in 1..OLD_FILES) {
           phones().forEach { phone ->
             phone.launch()
@@ -284,8 +277,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] the new passphrase could not be saved: the files are kept, the next launch goes on") {
+      test("the new passphrase could not be saved: the files are kept, the next launch goes on") {
         phones().forEach { phone ->
           phone.launch()
           val old = phone.files()
@@ -302,8 +294,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.5)
-      xtest("[PENDING(20.5)] twice in a row: the second old database does not take the place of the first") {
+      test("twice in a row: the second old database does not take the place of the first") {
         val phone = Phone(tempdir(), keystore = Keystore.HasAnotherKey)
         phone.launch()
         val first = phone.files()
@@ -314,6 +305,66 @@ class DatabaseOpenerTest :
         phone.startAfresh().shouldBeInstanceOf<Seen.Opened>()
         phone.lostFrom(first + ("pws.db" to second)).shouldBeEmpty()
         phone.lostFrom(first).shouldBeEmpty()
+      }
+
+      test("cut off at any file, and then only a launch: the database gets its side files back before it is opened") {
+        for (failAt in 1..OLD_FILES) {
+          val phone = Phone(tempdir())
+          val old = phone.files()
+          runCatching { phone.startAfresh(rename = { from, to -> phone.moved() < failAt - 1 && from.renameTo(to) }) }
+          withClue("cut off at file $failAt") {
+            phone.moved() shouldBe failAt - 1
+            phone.restart()
+            // the passphrase is there again: this database is opened, so it must be whole
+            phone.launch().shouldBeInstanceOf<Seen.Opened>().database.passphrase shouldBe STORED_PASSPHRASE
+            phone.files() shouldBe old
+          }
+        }
+      }
+
+      test("the pair: cut off after the last file, the move is finished and nothing comes back next to the new database") {
+        val phone = Phone(tempdir())
+        val old = phone.files()
+        phone.startAfresh(rename = { from, to -> !from.isDirectory && from.renameTo(to) }).shouldNotBeOpened()
+        phone.main.exists() shouldBe false
+        phone.restart()
+        repeat(2) {
+          phone.launch().shouldBeInstanceOf<Seen.Opened>()
+          phone.restart()
+        }
+        phone.lostFrom(old).shouldBeEmpty()
+        phone.databases.list().orEmpty().toSet() shouldBe setOf("pws.db", "unopened")
+      }
+
+      test("side files left in `moving` do not come next to a database that has its own") {
+        val phone = Phone(tempdir())
+        val moving = File(phone.databases, "unopened/moving").apply { mkdirs() }
+        File(moving, "pws.db-wal").writeText("of another database")
+        val before = phone.files()
+        phone.launch().shouldBeInstanceOf<Seen.Opened>()
+        phone.lostFrom(before - "unopened/moving/pws.db-wal").shouldBeEmpty()
+        phone.lostFrom(mapOf("pws.db-wal" to "of another database")).shouldBeEmpty()
+        moving.exists() shouldBe false
+      }
+
+      test("a cut off move that cannot be undone now: the database is not opened without its side files") {
+        val phone = Phone(tempdir())
+        runCatching { phone.startAfresh(rename = { from, to -> phone.moved() < 1 && from.renameTo(to) }) }
+        phone.moved() shouldBe 1
+        phone.restart()
+        phone.databases.setWritable(false)
+        phone.launch() shouldBe Seen.Failed(Reason.KeyUnavailable)
+        phone.made.shouldBeEmpty()
+        phone.databases.setWritable(true)
+        phone.launch().shouldBeInstanceOf<Seen.Opened>()
+      }
+
+      test("an open database is never set aside") {
+        val phone = Phone(tempdir())
+        phone.launch().shouldBeInstanceOf<Seen.Opened>()
+        val before = phone.files()
+        shouldThrow<IllegalStateException> { phone.startAfresh() }
+        phone.files() shouldBe before
       }
     }
   })
@@ -401,6 +452,9 @@ private class Phone(
   /** Path under `databases` -> content. */
   fun files(): Map<String, String> = databases.walk().filter { it.isFile }.associate { it.relativeTo(databases).path to it.readText() }
 
+  /** How many files are in the directory of a move that is not finished. */
+  fun moved(): Int = File(databases, "unopened/moving").list().orEmpty().size
+
   /** What of [old] (name -> content) is nowhere under `databases` in a file of the same name. */
   fun lostFrom(old: Map<String, String>): List<String> {
     val now = files().map { (path, content) -> path.substringAfterLast('/') to content }.toSet()
@@ -433,14 +487,11 @@ private fun Phone.launch(): Seen = runCatching { opener.open() }.fold(
 )
 
 /**
- * The seam of 20.5: [saveCopy] hands the copy of the user's data over to the pending restore, [rename] moves a file and says
- * whether it did. Today there is no such button, and the user does it in the settings of the phone: "clear data".
+ * The user starts afresh: [saveCopy] hands the copy of the user's data over to the pending restore, [rename] moves a file and says
+ * whether it did. The order is the one of `DatabaseStartup` in the shell, whose own lock is `DatabaseStartupTest`.
  */
-@Suppress("UnusedParameter") // `rename` is for step 20.5: today nothing is kept, so nothing is renamed
 private fun Phone.startAfresh(saveCopy: () -> Unit = {}, rename: (File, File) -> Boolean = File::renameTo): Seen {
-  databases.deleteRecursively()
-  installation.storage.onDisk.clear()
-  installation.vault.keys.clear()
-  restart()
-  return launch().also { saveCopy() }
+  saveCopy()
+  opener.setAside(renewKey = { installation.keys().renew() }, rename)?.let { return Seen.Failed(Reason.valueOf(it.reason.name)) }
+  return launch()
 }

@@ -80,6 +80,7 @@ private fun Scope.databaseStartupOperations() = DatabaseStartup.Operations(
   safetyCopy = { get<SafetyCopy>().restorable() },
   restoreLater = { copy -> get<PendingRestore>().add(copy, newWins = true) },
   open = { PwsDatabaseProvider.open(androidContext()) },
+  setAside = { PwsDatabaseProvider.setAside(androidContext()) },
   preparePendingRestore = { get<PendingRestore>().prepare() },
   flavorTasks = { flavorStartupTasks(getKoin()) },
   migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext()) },

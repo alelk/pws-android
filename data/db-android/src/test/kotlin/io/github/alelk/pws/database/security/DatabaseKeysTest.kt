@@ -5,6 +5,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -333,6 +334,23 @@ class DatabaseKeysTest :
         phone.askForPassphrase() shouldBe Answer.Ready(V1_PASSPHRASE)
         phone.storage.onDisk.keys.shouldBeEmpty()
         phone.vault.keys.keys.shouldBeEmpty()
+      }
+
+      test("the database has been set aside: its key is not replaced and the file is copied first, however many new passphrases come") {
+        val first = "not read: \u0000"
+        val news = listOf<Installation.() -> Answer>({ renew() }, { askForPassphrase() })
+        news.forEach { makeNew ->
+          val file = tempfile().apply { writeText(first) }
+          val phone = Installation(database = false, storageFile = file)
+          val key = SecretKeySpec(ByteArray(32), "AES").also { phone.vault.keys[DatabaseKeys.KEYSTORE_ALIAS] = it }
+
+          phone.makeNew() shouldBe Answer.Ready("new-passphrase-1")
+          file.writeText("written by the first new one")
+          phone.renew() shouldBe Answer.Ready("new-passphrase-2")
+
+          phone.vault.keys[DatabaseKeys.KEYSTORE_ALIAS] shouldBe key
+          copiesOf(file).listFiles().orEmpty().map { it.readText() } shouldContain first
+        }
       }
 
       test("the pair: without a database the app starts") {

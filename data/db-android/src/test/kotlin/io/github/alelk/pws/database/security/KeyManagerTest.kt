@@ -27,7 +27,7 @@ class KeyManagerTest :
       val file = File(context.applicationInfo.dataDir, "shared_prefs/$name.xml")
 
       /** As the app makes it: a new one for every question. */
-      fun keys() = DatabaseKeys(vault, PreferencesKeyStorage(prefs, file, FakeLegacyStorage(V1.None)), { hasDatabase })
+      fun keys() = DatabaseKeys(vault, PreferencesKeyStorage(prefs, file, FakeLegacyStorage(V1.None), copiesOf(file)), { hasDatabase })
       fun passphrase(): String = keys().passphrase().passphraseOrThrow().decodeToString()
     }
 

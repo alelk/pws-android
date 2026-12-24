@@ -16,4 +16,15 @@
   <string name="no_app_to_open_link">No app found to open this</string>
   <string name="database_open_failed">Your data could not be opened</string>
   <string name="database_open_try_again">Try again</string>
+  <string name="database_no_space">The phone is out of space. Free up some space and try again.</string>
+  <string name="database_temporary_failure">This may be temporary. Restart the phone and open the app again. Your data is still on the phone.</string>
+  <string name="database_unreadable">The data of this installation can no longer be opened.</string>
+  <string name="database_copy_found">There is a copy of your data on the phone, made on %1$s. If you start afresh, favorites, history, tags and edited songs will come back from it once you install the songbooks again.</string>
+  <string name="database_copy_missing">There is no copy of your data on the phone. If backup to Google is turned on, uninstall the app and install it again: the data may come back from there. If it is not, do not uninstall the app: that deletes the data for good. If you start afresh, the app will open without your data.</string>
+  <string name="database_start_afresh">Start afresh</string>
+  <string name="database_start_afresh_title">Start afresh?</string>
+  <string name="database_start_afresh_with_copy">The app will open empty, and the songbooks will have to be installed again. Favorites, history, tags and edited songs will come back from the copy made on %1$s. The data that does not open will not be deleted.</string>
+  <string name="database_start_afresh_without_copy">The app will open without your favorites, history, tags and edited songs. The data that does not open will not be deleted, but the app will not show it. A copy in Google, if there is one, will be replaced with the new data.</string>
+  <string name="database_start_afresh_cancel">Cancel</string>
+  <string name="database_start_afresh_failed">Could not start afresh. The data has not been deleted. Free up some space or restart the phone, and try again.</string>
 </resources>

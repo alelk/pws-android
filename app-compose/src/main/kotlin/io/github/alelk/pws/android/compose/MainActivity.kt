@@ -48,7 +48,13 @@ class MainActivity : ComponentActivity() {
         when (val current = state) {
           DatabaseState.Opening -> DatabaseOpeningScreen(remember { get() })
           DatabaseState.Ready -> Songbook()
-          is DatabaseState.Failed -> DatabaseUnavailableScreen(remember { get() }, onTryAgain = { startup.start() })
+          is DatabaseState.Failed -> DatabaseUnavailableScreen(
+            observePreferences = remember { get() },
+            failed = current,
+            onShown = { startup.onFailureShown() },
+            onTryAgain = { startup.start() },
+            onStartAfresh = { startup.startAfresh(current) },
+          )
           is DatabaseState.Broken -> throw current.error
         }
       }

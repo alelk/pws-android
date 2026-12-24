@@ -59,7 +59,7 @@ Preinstalled books: `seedBooksByFlavor` in `app-compose/build.gradle.kts`. The t
 MainActivity (Android)
   ├─ initialises Koin via PwsComposeApplication
   ├─ applies the keep-screen-on preference (window flag) when AppRoot reports it
-  ├─ waits for DatabaseStartup: only Ready shows what is below, a failure shows "try again"
+  ├─ waits for DatabaseStartup: only Ready shows what is below, a failure shows "try again" and, when it is final, "start afresh"
   ├─ builds the *ExternalActions of pws-core from platform/ (share, links, file pickers)
   └─ calls AppRoot(...)             ← from pws-core :features
         ↓
@@ -79,7 +79,8 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
   `:data:db-room`, `:data:repo-room`).
 - **Startup:** `DatabaseStartup` (started by `PwsComposeApplication`, repeated by "try again") hands over a safety copy when there is no
   database file, opens the database, prepares `PendingRestore`, runs the legacy migration, opens `LegacyMigrationGate` — in this order.
-  `single<PwsDatabase>` gives only a database that is already open and throws before that.
+  `single<PwsDatabase>` gives only a database that is already open and throws before that. "Start afresh" (`DatabaseStartup.startAfresh`, only
+  after the user's confirmation) hands the safety copy over, moves `pws.db*` to `databases/unopened/<time>/`, makes a new passphrase and runs the same startup.
 - **DB security:** SQLCipher + Android Keystore — see [
   `docs/data-security.md`](docs/data-security.md).
 - **Backup/restore:** `BackupManager` + `BackupService` in `:app-compose`.
@@ -134,7 +135,7 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SQLCipher factory + withPwsSchema(); runs the legacy migration
   ├ DatabaseOpener.kt            opens the database once and remembers it; a failure is an answer with a reason (no Android, JVM-testable)
   ├ DatabaseOpening.kt           that answer: Ready or Failed(DatabaseFailure, cause)
-  ├ DatabaseFiles.kt             the database file and its directory
+  ├ DatabaseFiles.kt             the database file and its directory; sets a database aside in unopened/ and settles a move that was cut off
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   ├ migrateDataFromPrevDatabase.kt   user data from legacy database files; they are quarantined, not deleted
@@ -257,6 +258,8 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 - ❌ **Only `DatabaseStartup` opens the database** (`PwsDatabaseProvider.open`): opening creates the file, and after that nobody can tell
   that the data had been lost. A background entry point waits for `DatabaseStartup.outcome()` (as `PwsBackupAgent` does), and in
   `MainActivity` whatever needs a repository is made inside `Songbook()`. `OneDoorToDatabaseTest`, `DatabaseStartupTest`.
+- ❌ **Nothing in `databases/unopened/` is read or deleted by the app**, and `PwsDatabaseProvider.setAside` is called by `DatabaseStartup` alone: before it
+  the safety copy must have been handed over. `DatabaseOpenerTest`, `OnlyCopyIsNeverDeletedTest`.
 - ✅ Purchases are a build flag: `-Ppws.rustore.purchasesEnabled=true` (default off →
   `MonetizationMode.PremiumComingSoon`, the Pay SDK is not even in Koin).
 - See `docs/ai/plans/2026-09-29_rustore-release-compat-pro-coming-soon_plan.md` (§3 invariants).

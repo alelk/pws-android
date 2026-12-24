@@ -8,7 +8,9 @@ import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import io.github.alelk.pws.database.DatabaseFiles
 import io.github.alelk.pws.database.PwsDatabaseProvider
+import timber.log.Timber
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -29,7 +31,9 @@ import javax.crypto.SecretKey
  *   is lost, and for a database of 3.2.x; it is never written or deleted. An error of reading it is not "there is none".
  */
 internal object KeyManager {
-  fun keys(context: Context): DatabaseKeys = DatabaseKeys(
+  fun keys(context: Context): DatabaseKeys = keys(context, DatabaseFiles(context.getDatabasePath(PwsDatabaseProvider.DATABASE_NAME)))
+
+  private fun keys(context: Context, files: DatabaseFiles) = DatabaseKeys(
     vault = AndroidKeystoreVault,
     storage = PreferencesKeyStorage(
       prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
@@ -39,8 +43,9 @@ internal object KeyManager {
         file = context.preferencesFile(LEGACY_PREFS_NAME),
         decrypt = { decryptLegacyPassphrase(context) },
       ),
+      copies = files.unopened,
     ),
-    databaseExists = DatabaseFiles(context.getDatabasePath(PwsDatabaseProvider.DATABASE_NAME))::exists,
+    databaseExists = files::exists,
   )
 }
 
@@ -51,6 +56,8 @@ private const val KEY_PREF = "db_passphrase"
 
 /** The alias of the Keystore key of [KEY_PREF]; not there: [DatabaseKeys.KEYSTORE_ALIAS]. */
 private const val ALIAS_PREF = "db_passphrase_alias"
+
+private val ALIAS_IN_TEXT = Regex(Regex.escape(DatabaseKeys.KEYSTORE_ALIAS) + """(?:\.\d+)?""")
 
 /** The names of androidx.security: the alias of its master key, and the two entries of its own in every file. */
 private const val LEGACY_MASTER_KEY_ALIAS = "_androidx_security_master_key_"
@@ -84,11 +91,16 @@ private object AndroidKeystoreVault : KeyVault {
 /**
  * [KeyStorage] in the file [file] of [prefs], in Base64. A passphrase that has given way to a new one stays as
  * `db_passphrase.old.<n>` with its alias in `db_passphrase_alias.old.<n>`.
+ *
+ * That holds only for a file that was read: over one that was not, `SharedPreferences` writes as if it had been empty. So before a
+ * passphrase is stored the file is copied, byte for byte, to `<name>.<n>.xml` in the directory [copies], and the keys whose aliases are
+ * in the copies are never replaced either.
  */
 internal class PreferencesKeyStorage(
   private val prefs: SharedPreferences,
   private val file: File,
   legacy: LegacyKeyStorage,
+  private val copies: File,
   private val encode: (ByteArray) -> String = { Base64.encodeToString(it, Base64.DEFAULT) },
   private val decode: (String) -> ByteArray = { Base64.decode(it, Base64.DEFAULT) },
 ) : KeyStorage,
@@ -99,7 +111,8 @@ internal class PreferencesKeyStorage(
 
   override fun aliases(): Set<String> {
     val current = setOfNotNull(value(KEY_PREF)?.let { alias() })
-    return current + prefs.all.filterKeys { it.startsWith(ALIAS_PREF) }.values.map { it.toString() }
+    val notRead = copiesOfFile() + listOfNotNull(file.takeIf { isUnread() })
+    return current + prefs.all.filterKeys { it.startsWith(ALIAS_PREF) }.values.map { it.toString() } + notRead.flatMap { it.aliasesInText() }
   }
 
   /**
@@ -107,6 +120,7 @@ internal class PreferencesKeyStorage(
    * value until the process ends, so the old ones are put back: otherwise the next question would take it for a stored one.
    */
   override fun replace(passphrase: EncryptedPassphrase): Boolean {
+    if (!copyFile()) return false
     val old = value(KEY_PREF)
     val oldAlias = value(ALIAS_PREF)
     val edit = prefs.edit()
@@ -130,6 +144,37 @@ internal class PreferencesKeyStorage(
     }
     return isOnDisk
   }
+
+  /** False: there is no space for the copy. A file that cannot be read is an exception. */
+  private fun copyFile(): Boolean {
+    if (file.length() == 0L || file.isEmptyMap()) return true
+    val bytes = file.readBytes()
+    val made = copiesOfFile()
+    if (made.any { it.readBytes().contentEquals(bytes) }) return true
+    val copy = generateSequence(1) { it + 1 }.map { File(copies, "${file.nameWithoutExtension}.$it.xml") }.first { it !in made }
+    return try {
+      copies.mkdirs()
+      val temporary = File(copies, "${copy.name}.tmp")
+      FileOutputStream(temporary).use {
+        it.write(bytes)
+        it.fd.sync()
+      }
+      temporary.renameTo(copy)
+    } catch (e: IOException) {
+      Timber.e(e, "the file of the passphrase was not copied")
+      false
+    }
+  }
+
+  /** A directory that cannot be read is not an empty one. */
+  private fun copiesOfFile(): List<File> {
+    if (!copies.exists()) return emptyList()
+    val name = Regex(Regex.escape(file.nameWithoutExtension) + """\.\d+\.xml""")
+    return copies.listFiles()?.filter { name.matches(it.name) } ?: throw IOException("$copies cannot be read")
+  }
+
+  /** The released alias is not written next to its value, so it is always among them. */
+  private fun File.aliasesInText(): Set<String> = ALIAS_IN_TEXT.findAll(readText()).map { it.value }.toSet() + DatabaseKeys.KEYSTORE_ALIAS
 
   private fun alias(): String = value(ALIAS_PREF) ?: DatabaseKeys.KEYSTORE_ALIAS
 
