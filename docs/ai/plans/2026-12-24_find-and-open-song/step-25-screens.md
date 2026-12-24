@@ -1,0 +1,147 @@
+---
+status: todo
+owner: Alex
+updated: 2026-12-24
+related: [ README.md, findings.md, step-24-results.md ]
+---
+
+# Шаг 25. Экраны поиска: ответ есть всегда
+
+**Цель.** На «Доме», в окне номера и на вкладке «Поиск» человек видит одно и то же: ход поиска, результаты, «Похожие песни», «не найдено» или ошибку с повтором.
+
+**Репозиторий** — pws-core, `:features`. `F` = `features/src/commonMain/kotlin/io/github/alelk/pws/features`, тесты — `features/src/jvmTest/…`.
+
+**Опорные скиллы:** `compose-multiplatform-ui`, `voyager-navigation`, `ui-wording-discipline` (25.3), `kotlin-testing-strategy` (25.1).
+
+**До первого этапа** оркестратор снимает «до»: `./gradlew --offline :features:renderGallery -Pgallery.out=$PWD/.gate/gallery-before`. После 25.2, 25.3 и 25.4 — `gallery-after`;
+глазами сравниваются `home-*`, `search-*` и новые записи, светлая и тёмная тема. Картинки в git не кладутся.
+
+---
+
+## Этап 25.1 — Один класс живого поиска · модель: sonnet
+
+**Прочитать:** `F/search/{SearchScreenModel,SearchUiState}.kt`, `F/home/{HomeScreenModel,HomeUiState}.kt`, `F/di/FeaturesModule.kt` (строки с этими моделями), тесты `SearchScreenModelTest`,
+`HomeScreenModelTest`; `domain/…/telemetry/TelemetryEvent.kt`; `pws-android/docs/monitoring.md` §2.
+
+**Работа.** Сначала `LiveSearchTest` (L9–L11, красные на копии сегодняшней логики — «что сломал» в заметках), потом класс:
+
+```kotlin
+/** What one search field shows. [items] answer [answered]; they stay on screen while the next answer is on its way. */
+@Immutable
+data class LiveSearchState(
+  val query: String = "",
+  val answered: String = "",
+  val items: List<SearchSuggestion> = emptyList(),
+  val phase: Phase = Phase.Idle,
+) {
+  enum class Phase { Idle, Searching, Answered, Failed }
+
+  /** Nothing is found for exactly what is in the field now. */
+  val nothingFound: Boolean get() = phase == Phase.Answered && items.isEmpty()
+}
+
+class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, telemetry: Telemetry, find: suspend (String) -> Either<DomainError, List<SongSearchSuggestion>>) {
+  val state: StateFlow<LiveSearchState>
+  fun onQueryChange(text: String)
+  fun retry()
+  /** Waits for the answer to the query of this moment; null when the query changed meanwhile, the search failed or nothing is found. */
+  suspend fun firstAnswer(): SearchSuggestion?
+}
+```
+
+Правила — без `Flow.debounce` и `distinctUntilChanged`, одна `Job`:
+
+| Событие | Что происходит |
+|---------|----------------|
+| новый текст, не пустой | прежняя работа отменена; `phase = Searching`, `items` остаются; через `debounce` — поиск |
+| текст (без крайних пробелов) = `answered` и последний ответ удачный | сразу `Answered`, без нового поиска и события |
+| пустой текст | работа отменена, `Idle`, `items` пусты |
+| ответ пришёл | `Answered`, `answered` = запрос; событие `search` |
+| `Left` или исключение | `Failed`, `items` пусты; событие с `result = error`; исключение — ещё `recordError("search_failed")`. `CancellationException` — наружу |
+| `retry()` | поиск того же текста сразу, без паузы |
+
+`debounce`: слова — 300 мс, номер — 200 мс, как сейчас. Событие `search` (DF21): `query_length`, `result_count`, `result`, `source`, `kind`, `duration_ms`; `kind` — по первому результату. Значения `source` и `kind` —
+константы рядом с `TelemetryResult`. Отменённый поиск события не шлёт.
+
+Модели: `SearchScreenModel` держит один `LiveSearch` и отдаёт его `state`; `SearchUiState` исчезает. `HomeScreenModel` держит два, `HomeUiState.Content` получает `search: LiveSearchState` и `number: LiveSearchState`
+вместо шести полей; `combine` сводит типизированные потоки, а не `Array<Any?>`. `toUi()` — одна, общая. Предел 15 у номера убран (DF1). `HomeScreenModel` получает `Telemetry` через DI.
+`UiMessage.SearchFailed` — уже есть, но никем не используется: текст ошибки поиска — он (сейчас человек видит «Ошибка: » с пустым хвостом).
+
+**Проверки:** L9–L11; существующие тесты моделей переписаны под `LiveSearchState` с теми же смыслами (список «было → стало» — в заметках, ни один не удалён молча); `grep -rn "\.debounce(" F` — пусто; gate.
+**Документ:** `pws-android/docs/monitoring.md` §2 — новые поля `search`.
+**Коммит:** `fix(search): stop the endless spinner, one live search behind every search field` + в pws-android `docs(monitoring): …`
+
+**Заметки исполнителя:** —
+
+---
+
+## Этап 25.2 — «Дом» и вкладка «Поиск» отвечают всегда · модель: sonnet
+
+**Прочитать:** `F/home/HomeScreen.kt`, `F/search/SearchScreen.kt`, `F/components/{HomeSearch,StateContent}.kt`, `OnTabReselected` в `F/components/NavigationBar.kt`; галерея `HomeLibraryGalleryEntries`, `SearchGalleryEntries`.
+
+**Работа.**
+
+1. Общий `F/search/LiveSearchContent.kt` — что показать под полем, для обоих экранов: `Searching` без результатов → строка загрузки; результаты есть → список (крутилка только в поле);
+   `nothingFound` → `SearchEmptyContent(query)`; `Failed` → `ErrorContent` с `search_error_title` и `onRetry`. Полки и «недавние» на «Доме» при непустом запросе скрыты, как сейчас.
+2. «Дом» (DF15, ★ В3): открытие песни запрос **не** стирает. `OnTabReselected(Home)`: запрос не пуст → стереть; пуст → прокрутить вверх, как сейчас.
+3. Вкладка «Поиск»: `requestFocus()` — только при пустом запросе (DF16); `OnTabReselected(Search)`: стереть запрос и дать фокус полю. «Отмена» работает как раньше.
+4. ★ В4: удалить чипы и `SearchScope`, строки `search_scope_*` в четырёх локалях.
+5. Удалить мёртвое (DF17): `SearchResultsScreen`, `SharedScreens.SearchResults` и регистрацию, `SearchResultsList`. Проверить `grep -rn "SearchResults\b" pws-core pws-android --include=*.kt`: остаться может только
+   доменное `SongSearchResult`.
+6. Галерея: записи `home-search-empty`, `home-search-failed`, `home-searching-with-old-results`, `search-failed`, `search-empty` — из `LiveSearchState`.
+
+**Ловушка.** «Дом» — `LazyVerticalGrid`: `EmptyContent` и `ErrorContent` просят `fillMaxSize()`, внутри `item` высота бесконечна. Дать им обычную высоту, а не менять компоненты для остальных экранов.
+
+**Проверки:** метки E2E (README §6.6) на месте — ими живут потоки `08`, `11`, `15`, `18` и `_helpers/open-song-1-via-search.yaml` в `pws-android/e2e/flows/compose`; `ResourceKeysParityTest`, `ScreenFileSizeTest`, `NoHardcodedUiStringsTest`; картинки до/после просмотрены; gate.
+**Коммит:** `feat(search): say when nothing is found or the search has failed, and keep the query on the home screen`
+
+**Заметки исполнителя:** —
+
+---
+
+## Этап 25.3 — Одна строка результата и «Похожие песни» · модель: sonnet
+
+**Прочитать:** `SearchSuggestionItem` (`SearchScreen.kt`), `SearchSuggestionRow` (`HomeSearch.kt`), `NumberSuggestionItem` (`NumberInputModal.kt`), `SearchSuggestion` и `BookReferenceUi`; `NumberBadge` (`SongListItem.kt`).
+
+**Работа.**
+
+1. `F/components/SearchResultRow.kt` вместо трёх строк. Слева — номер в первом сборнике, в рамке, которая **растёт** с текстом: четыре цифры при масштабе шрифта 2,0 не обрезаются
+   (`widthIn`/`heightIn`, а не `size(40.dp)`); так же поправить `NumberBadge`. Песня без сборника — значок ноты.
+2. Название — до двух строк. Под ним сборники (DF18), одна строка с многоточием. Чистая функция `booksLine(references): String` с тестом:
+
+   | Сборники (по priority) | Строка |
+   |---|---|
+   | ПВ-3300 № 45 | `ПВ-3300` |
+   | ПВ-3300 № 45, ПВ-2001 № 45 | `ПВ-3300 · ПВ-2001` |
+   | ПВ-3300 № 45, ПВ-2001 № 12 | `ПВ-3300 · ПВ-2001 № 12` |
+
+   Знак номера — ресурс `song_number_label`, не литерал. Отрывок текста с подсветкой — третьей строкой, как сейчас.
+3. `SearchSuggestion.similar: Boolean` из `match`. Перед первым похожим — заголовок `search_similar_title` с `heading()`: «Похожие песни», «Схожі пісні», «Similar songs», «Podobne pieśni». Только если похожие есть.
+4. Удалить `booksByNumber`, `booksDisplayText`, `booksDisplayTextForNumber`, `primarySongNumber`, если их больше никто не зовёт.
+5. TalkBack: строка читается одним элементом — «название, номер, сборники»; номер не читается дважды.
+6. Галерея: `search-similar`, `search-long-title`, `search-row-large-font` (масштаб 2,0, номер 3300).
+
+**Проверки:** тест `booksLine`; метки `home-suggestion-N`, `song-suggestion-N`, `number-suggestion-N` передаются снаружи; ратчеты `DpLiteralRatchet`, `MaterialThemeRatchet` не выросли; картинки; gate.
+**Коммит:** `feat(search): one result row with every songbook of the song, similar songs under their own title`
+
+**Заметки исполнителя:** —
+
+---
+
+## Этап 25.4 — Номер: «Готово» и «Перейти к номеру» · модель: sonnet
+
+**Прочитать:** `F/components/NumberInputModal.kt`, место вызова в `HomeScreen.kt`, `F/book/songs/BookSongsScreen.kt` (диалог), `JumpToNumberSheet` в `F/song/detail/SongDetailSheets.kt` — образец ответа под полем; `EffectsChannelTest`.
+
+**Работа.**
+
+1. Окно номера: `onDone` → событие модели `NumberSubmitted` → `number.firstAnswer()` → эффект `OpenSong(suggestion)` (Channel + `receiveAsFlow`, как в остальных моделях). Ответа нет — окно остаётся,
+   под полем — «не найдено» или ошибка. Пока ответ ждут, второе «Готово» ничего не запускает.
+2. Прежние результаты на экране, пока ищется новый номер, — бледнее и **не нажимаются**: иначе палец попадёт в песню прошлого номера.
+3. «Перейти к номеру» в списке сборника: номера нет → диалог открыт, под полем `book_songs_go_to_number_not_found` с **настоящим** номером (сейчас `replace("0", …)` портит и сам номер); ошибка пропадает при вводе.
+   `SnackbarHostState`, который никто не показывает, удалить.
+4. Тест модели: «1», «12», «Готово» до ответа → открыта песня № 12 (L10 на уровне экрана); «Готово» при пустом ответе → эффекта нет.
+
+**Проверки:** тесты; `grep -rn 'replace("0"' F` — пусто; картинка диалога с ошибкой в галерее; gate; `grep -rn "PENDING(25\." --include=*.kt .` — пусто.
+**Коммит:** `fix(search): open the song of the number that was typed and answer when a songbook has no such number`
+
+**Заметки исполнителя:** —
