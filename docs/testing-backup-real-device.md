@@ -5,7 +5,8 @@
 `PwsBackupAgent` uses Android **Key-Value Backup** (KVB):
 
 1. `onBackup()` serialises user data (favorites, tags, history, edited songs) to YAML and writes it
-   to the KVB stream. If the database is not ready (`DatabaseStartup`), it writes nothing and the previous copy stays in the cloud.
+   to the KVB stream. If the database is not ready (`DatabaseStartup`), or the copy has no edited song, favorite, view or own tag, it
+   writes nothing and the previous copy stays in the cloud.
 2. Android transports that stream to Google Drive.
 3. On restore (first launch after reinstall / `bmgr restore`), `onRestore()` saves the YAML as
    `files/pending_user_restore.yaml` and, unchanged, as `files/pending_user_restore.original.yaml`.

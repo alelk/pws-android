@@ -78,7 +78,7 @@ bundles (see [`data-security.md`](data-security.md)).
 | State                 | `MainActivity` shows                    | `PwsBackupAgent.onBackup`                       |
 |-----------------------|-----------------------------------------|-------------------------------------------------|
 | `Opening`             | an empty screen in the user's theme     | waits up to 20 s, then writes nothing           |
-| `Ready`               | the app                                 | writes the copy                                 |
+| `Ready`               | the app                                 | writes the copy, if it has a record of the user |
 | `Failed(reason, n)`   | why, "Try again", sometimes "Start afresh" | nothing: the copy in the cloud stays         |
 | `Broken(error)`       | throws it: no native library            | nothing                                         |
 

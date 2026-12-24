@@ -439,6 +439,15 @@ class DatabaseStartupTest :
       }
     }
 
+    test("a copy without a record of the user is not sent: the previous one stays in the cloud") {
+      runTest {
+        val app = App(this)
+        app.launch()
+        val untouched = Backup(metadata = OLD_PHONE.metadata, bookPreferences = OLD_PHONE.bookPreferences)
+        app.startup.copyForCloud { untouched } shouldBe null
+      }
+    }
+
     // The agent itself does not run on a plain JVM.
     test("the agent exports nowhere but in copyForCloud") {
       val agent = scanFiles("app-compose/src/main").single { it.relativePath.endsWith("/PwsBackupAgent.kt") }.code

@@ -18,8 +18,8 @@ import kotlin.time.Duration.Companion.seconds
 class PwsBackupAgent : BackupAgent() {
 
   override fun onBackup(oldState: ParcelFileDescriptor, data: BackupDataOutput, newState: ParcelFileDescriptor) {
-    // Key/value backup runs the app's Application (and so Koin) normally. Nothing written - without Koin or without the
-    // database - means that the transport keeps the previous backup data of this key.
+    // Key/value backup runs the app's Application (and so Koin) normally. Nothing written - without Koin, without the database
+    // or without a record of the user - means that the transport keeps the previous backup data of this key.
     val koin = GlobalContext.getOrNull() ?: return
     val bytes = runBlocking {
       koin.get<DatabaseStartup>().copyForCloud { koin.get<BackupManager>().exportBackup(source = "android-backup") }
@@ -59,13 +59,15 @@ class PwsBackupAgent : BackupAgent() {
 }
 
 /**
- * The copy that goes to the cloud, or null when the database is not ready: an empty or partial copy must not take the place of the
- * one that is there. The process may have been started for this backup, so the startup gets its time, but less than the
- * system gives the agent (30 s) before it kills the process.
+ * The copy that goes to the cloud, or null when the database is not ready or the copy has no record of the user: an empty or
+ * partial copy must not take the place of the one that is there, which after "start afresh" or a new installation may be all that
+ * is left. The process may have been started for this backup, so the startup gets its time, but less than the system gives
+ * the agent (30 s) before it kills the process.
  */
 internal suspend fun DatabaseStartup.copyForCloud(export: suspend () -> Backup): ByteArray? {
   val isReady = withTimeoutOrNull(STARTUP_TIMEOUT) { outcome() } == DatabaseState.Ready
-  return if (isReady) BackupService().writeAsString(export()).toByteArray(Charsets.UTF_8) else null
+  val copy = if (isReady) export().takeIf { it.hasUserData() } else null
+  return copy?.let { BackupService().writeAsString(it).toByteArray(Charsets.UTF_8) }
 }
 
 private val STARTUP_TIMEOUT = 20.seconds
