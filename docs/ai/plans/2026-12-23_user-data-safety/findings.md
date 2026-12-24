@@ -1,7 +1,7 @@
 ---
 status: stable
 owner: Alex
-updated: 2026-12-23
+updated: 2026-12-24
 related: [ README.md, ../../../../../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/step-16-close.md ]
 ---
 
@@ -196,3 +196,57 @@ import и отступ внутри 9 многострочных строк (з�
   из песочницы не открылись.
 - **Состояние CI, pull request'ов и задач на GitHub** — доступа нет (`401 Bad credentials`).
 - **Насколько часто это случается у пользователей** — видно только в AppMetrica; что именно посмотреть — README §12.2.
+
+---
+
+## 4. Итог (2026-12-24, этап 23.1)
+
+Коммиты — `pws-android`, с пометкой «ядро» — `pws-core`; оба репозитория на `feature/user-data-safety`, не выпущено. Тесты с ® —
+Robolectric: в песочнице не запускались. На устройстве не проверено ничего; перепроверка 23.2 и приёмка 23.3 здесь не учтены.
+
+| № | Итог: этап, коммит | Тест |
+|---|--------------------|------|
+| P1 | исправлено: 17.2 `89c64694` — файл не удаляется. Уточнение из §1 (копия от более новой версии не приходит) — **нет**, см. ниже 19.6 | `PendingRestoreTest`, `PendingRestoreSafetyTest` |
+| P2 | исправлено: 17.2 `89c64694`, 17.5 `daf986c0`, 19.3 ядро `08a0319` (`KeepExisting`) | `PendingRestoreTest`, `RestoreKeepsPhoneDataTest` |
+| P3 | исправлено: 17.2 `89c64694` | `PendingRestoreTest` |
+| P4 | исправлено: 19.5 `7d3214db` | `ExportWithPendingTest`, `BackupWiringTest` |
+| P5 | исправлено: 17.2 `89c64694`; `fsync` тестом не держится (на ревью) | `WriteDurablyTest`, `PwsBackupAgentTest` |
+| P6 | исправлено: 17.2 `89c64694`, 19.5 `7d3214db` (событие `backup_restore`) | `PendingRestoreSafetyTest`, `BackupRestoreEventTest` |
+| P9 | исправлено: 17.2 `89c64694` | `PendingRestoreTest` |
+| I1 | исправлено: 19.5 `7d3214db` | `PendingRestoreImportTest`, `BackupImportMessageTest` |
+| F1 | исправлено: 19.2 ядро `e7289bb` | `TolerantBackupReaderTest`, `BackupReaderHostileInputTest` |
+| F2, F3 | исправлено: 19.4 ядро `8a81956` | `BackupUseCasesTest` (golden) |
+| F4 | **частично**: 19.4 ядро `8a81956` пишет выключенные сборники, ручной импорт их выключает; восстановление из облачной копии (`KeepExisting`) 0 не применяет — сборник приходит включённым. Причина: у 16 из 25 сборников старых баз 0 стоит по умолчанию (O-19.3-1 отозвано). **Вопрос владельцу** | `BackupUseCasesTest`, `RestoreKeepsPhoneDataTest` |
+| P7 | исправлено: 19.2 ядро `e7289bb` (предел 64 × 1024 × 1024) | `TolerantBackupReaderTest` |
+| T1 (обе дороги) | исправлено: 17.3 `b47a7ee3` — сообщения исключений не отправляются, в том числе при падениях. Настоящая SDK и release не проверены. Уже отправленное в AppMetrica не удаляется (README §12.2) | `TelemetryCarriesNoMessageTest`, `WithoutMessagesTest` |
+| T2 | исправлено: 17.3 `b47a7ee3` (`-keepnames`); R8 не запускался | `ProguardRulesTest` |
+| K1 | исправлено: 20.2 `d2d953a2`; брошенные из-за этого файлы возвращаются — 21.4 `df0bac67` | `DatabaseKeysTest`, `LegacyFileWaitsForKeyTest`, `LegacyQuarantineRecheckTest` |
+| K2 | исправлено: 20.2 `d2d953a2`, 20.3 `fbab7dc1`, 20.5 `7550ca22` | `DatabaseKeysTest`, `DatabaseOpenerTest`, `DatabaseStartupTest` |
+| K3, K4 | исправлено: 20.2 `d2d953a2` | `DatabaseKeysTest`, `PreferencesKeyStorageTest` |
+| K5 | **частично**: логика проверяется на JVM (20.1 `c2f2c4a0`, 20.2); настоящие Keystore и SQLCipher не проверяет ни один тест — нужно устройство | `DatabaseKeysTest`, `KeyManagerTest`® |
+| K6 | исправлено: 20.3 `fbab7dc1`, `72eeda58` (копия без записей не уходит в облако), 20.4 `3cac32a1` (страховочная копия) | `DatabaseStartupTest`, `SafetyCopyTest` |
+| S1 | исправлено: 17.4 `885ff10e` | `AppSettingsCorruptionTest`, `DamagedFileHandlersTest` |
+| M1 | исправлено: 21.2 `da2e0c0d` | `LegacyBooksInstallationTest` |
+| M2 | исправлено: 21.2 `da2e0c0d` | `LegacyBooksInstallationTest` |
+| M3 | исправлено: 21.3 `f2d39e32` | `LegacyRecordsHandOverTest`, `LegacyRecordsAtFirstLaunchTest`, `MigrateLegacyDatabaseFileTest`® |
+| M4 | исправлено: 21.4 `df0bac67` | `LegacyAttemptsAndQuarantineTest` |
+| M5 | **частично**: временная ошибка попытку не тратит, брошенные зашифрованные файлы перечитываются (21.4 `df0bac67`). Нешифрованные из карантина не возвращаются (вне объёма 21, файлы лежат), пользователю по-прежнему не сообщают | `LegacyQuarantineRecheckTest` |
+| M6 | исправлено: 21.2 `da2e0c0d` — не молча (`legacy_books_not_read`), записи переносятся. Сборники из баз версий 1–3 по-прежнему не читаются — ставятся из каталога | `LegacyBooksInstallationTest` |
+| M9 | исправлено: 21.3 `f2d39e32`. Правки, потерянные прежними выпусками, не возвращаются (вне объёма 21) | `LegacyUserDataTest` |
+| M8 | исправлено: 17.4 `885ff10e`; доказательство «красным» на Robolectric не получено | `DamagedFileHandlersTest`, `DamagedLegacyDatabaseTest`® |
+| M7 | исправлено: 21.4 `df0bac67` | `LegacyAttemptsAndQuarantineTest`, `BackupRulesTest` |
+| B2 | исправлено: 22.3 ядро `5f603bf` | `NamesakeTagInstallTest` |
+| G1 | исправлено: 22.2 ядро `5f603bf` | `CustomTagIdTest`, `CustomTagIdAllocationTest` |
+| B1 | исправлено: 22.4 ядро `c57c911` | `BookUpdateKeepsUserDataTest`, `BookLibraryUseCasesTest` (golden) |
+| B3 | исправлено: 22.5 ядро `5f603bf`; смысл слов тестом не держится (на ревью). Диалог говорит «категории», экран песни — «Теги» | `ResourceKeysParityTest` (только ключи) |
+| B4 | исправлено: 22.3 ядро `5f603bf` | `NamesakeTagInstallTest`, `RestoreKeepsPhoneDataTest` |
+| C1 | исправлено: 18.1 `74cbae32`, ядро `2bba43a`; на ревью | — |
+| C2 | исправлено: 18.3 `2666a250` | `AgentsFactsTest` |
+| C3 | исправлено: 18.3 `2666a250`, этап 23.1. Машиной проверяются только имена файлов и таблица flavor'ов, остальное — на ревью | `AgentsFactsTest`, `BackupRulesTest` |
+| C4 | исправлено: 18.2 `cd833687`, `c9b7d5d1`, `f9421601`, `656d0615`; в baseline трёх модулей Android осталось 15 (ktlint) и 10 (detekt) | gate: `detekt`, `ktlintCheck` |
+| C5 | исправлено: 18.1 `74cbae32`, ядро `2bba43a`; на ревью | — |
+
+**Не сделано и почему:**
+
+- **19.6** (`restoreAnyVersion`, В5) — отложено на выпуск после терпимого чтения: копия от более новой версии пока не приходит.
+- **§3 остаётся как есть:** Keystore, SQLCipher, старая миграция, облачный перенос и D2D на устройстве не проверены.

@@ -45,21 +45,22 @@ type it is plain SQLite.
   written, and its Keystore master key is never made anew.
 
 **Which passphrase is used** (`DatabaseKeys.kt`, locked by `DatabaseKeysTest`). The rule: **a new passphrase is made only when
-there is no `pws.db`** (an empty file is no database).
+there is no `pws.db`** (an empty file is no database). A stored passphrase that is decrypted is used, database or not. Otherwise:
 
-| Stored passphrase               | With a database                                                             | Without one                      |
-|---------------------------------|-----------------------------------------------------------------------------|----------------------------------|
-| decrypted                       | it                                                                          | it                               |
-| refused for good, or damaged    | v1 if it is readable, nothing is written; else **lost**                     | v1 if it is readable, else a new one |
-| any other error, 3 attempts     | **unavailable**                                                             | the same                         |
-| none                            | v1 if it is readable, saved if possible; v1 not readable — **unavailable**; no v1 — **lost** | the same    |
-| the file was not read           | **unavailable**                                                             | the same                         |
+| Stored passphrase               | With a database                                                                    | Without one                                      |
+|---------------------------------|------------------------------------------------------------------------------------|--------------------------------------------------|
+| refused for good, or damaged    | v1 if it is readable, nothing is written; v1 there and not readable — **unavailable**; no v1 — **lost** | v1 if it is readable, else a new one; saved |
+| any other error, 3 attempts     | **unavailable**                                                                    | the same as above                                |
+| none                            | v1 if it is readable, saved if possible; v1 there and not readable — **unavailable**; no v1 — **lost** | the same as above          |
+| the file was not read           | v1 if it is readable, nothing is written; else **unavailable**                     | the same as above                                |
+
+Without a database, a new passphrase or v1 that could not be saved is not used: **unavailable**.
 
 "Refused for good" is `AEADBadTagException` and `KeyPermanentlyInvalidatedException`; "no such key" is not, Android says so
 after any error of Keystore. *Lost* and *unavailable* change nothing on the phone; the app shows "Your data could not be opened" with
 "Try again" instead of its screens, and offers "Start afresh" (below).
 
-A passphrase that gives way to a new one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
+A passphrase that gives way to another one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
 one gets a key under a new alias. Before that the whole file `pws_db_security_v2.xml` is copied to
 `databases/unopened/pws_db_security_v2.<n>.xml`: over a file that was not read, Android writes as if it had been empty. The aliases named
 in the copies are taken too, so the key of a copied passphrase is never replaced.
@@ -68,16 +69,18 @@ A database file that does not open is deleted only if its schema was never finis
 `discardHalfCreatedDatabase`); any other file stays.
 
 The database and the passphrase files do not leave the device, because the Keystore key does not: see the table in
-[Files of the app](#files-of-the-app-backup-and-device-transfer). User data travels as a YAML copy made by `PwsBackupAgent`, not
-encrypted by the app.
+[Files of the app](#files-of-the-app-backup-and-device-transfer). User data leaves it as YAML that the app does not encrypt: the copy
+that `PwsBackupAgent` gives to Android's cloud backup (written only when the database is ready and the copy has a record of the user:
+an edited song, a favorite, a view or a tag of their own), a file the user exports, and — by the rules of device-to-device transfer —
+the safety copy and the pending restore files.
 
 ### "Start afresh"
 
 Only by the user's decision, confirmed in a dialog. Offered at once when the passphrase is lost or the file cannot be read; when
-Keystore does not answer — from the third launch in a row on which the user saw the failure; never when the disk is full. The order
-(`DatabaseStartup.startAfresh`):
+Keystore does not answer (or another error that may pass) — from the third launch in a row on which the user saw the failure; never
+when the disk is full, and not while the safety copy is there and cannot be read now. The order (`DatabaseStartup.startAfresh`):
 
-1. the safety copy is handed over to the pending restore and read back. It could not be → nothing else is done;
+1. the safety copy, if there is one, is handed over to the pending restore and read back. It could not be → nothing else is done;
 2. `pws.db-*`, then `pws.db` are renamed into `databases/unopened/moving/`, and the directory is renamed to `databases/unopened/<time>/`;
 3. a new passphrase, under a new alias; the old one, its key and the copy of the file stay;
 4. the startup from the beginning.
@@ -91,9 +94,12 @@ otherwise the move is finished.
 
 `filesDir/user_data_safety_copy.yaml` (`SafetyCopy.kt`): the same YAML as every other copy — the database plus what still waits in the
 pending restore — **not encrypted by the app**, readable only by the app itself (and by whoever has root or a debuggable build). It is written
-after the user leaves the app and is read at a startup that finds no `pws.db` and when the user starts afresh. The app does not send it anywhere; it is not part of the
-key/value cloud backup, and the system's device-to-device transfer takes it to a new phone (no rule excludes it). A copy that cannot be
-read whole is kept as `user_data_safety_copy.unreadable-<versionCode>.yaml` before a new one takes its place.
+after the user leaves the app, at most once a minute, and is read at a startup that finds no `pws.db` and when the user starts
+afresh. A copy without any record of the user does not replace one that has, or may have, some; an export that has left something out
+does not replace any copy. The app does not send it anywhere; it is not part of the key/value cloud backup, and no rule excludes it
+from the system's device-to-device transfer to a new phone. A copy that cannot be read whole is kept as
+`user_data_safety_copy.unreadable-<versionCode>.yaml` (the first one of a version) before a new one takes its place.
+Locked by `SafetyCopyTest`.
 
 ---
 
@@ -123,7 +129,7 @@ that opens without a key is carried.
 | sharedpref | `pws_db_security.xml` `pws_db_security.xml.bak` | the passphrase of versions up to 3.2.x | no | excluded |
 | sharedpref | `SecureLocalUserId.xml` `SecureLocalUserId.xml.bak` | RuStore Pay SDK: a user id, encrypted with a Keystore key of its own | by the SDK | excluded |
 | sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; a database without a single one is seeded again whatever it says | yes, with the database | excluded |
-| sharedpref | `pws_database_open.xml` | failed openings of the database in a row | yes | yes |
+| sharedpref | `pws_database_open.xml` | launches in a row on which the user saw that the database had not opened | yes | yes |
 | sharedpref | `pws_legacy_migration.xml` `pws_legacy_migration.xml.bak` | the migration of older databases: attempts; which records of a database are already in `pws.db` or in the pending restore; which databases in quarantine have been looked at; which waits have been reported. On another phone the records are not there, and the file must be read whole | no: without it an old database in quarantine could bring back what the user has removed | excluded |
 | sharedpref | `pws_donation.xml` | when the user was asked for a donation | yes | yes |
 | sharedpref | `pws_telemetry.xml` | the user's answer about telemetry | no | yes |
@@ -193,4 +199,4 @@ hand and removed: the app does not know what the unread file holds.
 
 ---
 
-Last reviewed: 2026-12-24 (user data safety, stage 21.4)
+Last reviewed: 2026-12-24 (user data safety, stage 23.1)

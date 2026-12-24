@@ -127,6 +127,8 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready), on restore only stores it
   ├ SafetyCopy.kt                 filesDir/user_data_safety_copy.yaml: the data next to the database, written after leaving the app
   ├ PendingRestore.kt            copy from the old phone, manual import, records of an old database: applied book by book (files: see its KDoc)
+  ├ PendingRestoreFiles.kt       those files and the moves between them; the one place that deletes a pending file
+  ├ BackupRestoreEvents.kt       the `backup_restore` event: counts only
   ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
   ├ telemetry/                   AppMetrica adapter; exception messages are stripped (WithoutMessages.kt)
@@ -233,13 +235,29 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 - ❌ **No hardcoded `Toast.makeText(…, "text")` in the shell** — `ShellStringsTest` (ratchet).
 - ❌ **No bare `runCatching` / `catch (e: Exception)` around suspend code outside the module's `catchingFailure`** — a swallowed
   `CancellationException` turns leaving a screen into a "failed install". Pinned by `AdapterCatchingRatchetTest` (`KNOWN_*` only shrinks); behaviour:
-  `CancellationNotAFailureTest`, `CatalogCancellationTest`; installs: `CancellationInsideInstallTest` (Robolectric).
+  `CancellationNotAFailureTest`, `CatalogCancellationTest`; installs: `CancellationInsideInstallTest` (Robolectric). The ratchet scans `:app-compose`
+  and `:data:content-delivery`; for `:data:db-android` the rule is enforced on review.
 - ✅ **Use cases here follow pws-core shape**: `UpdateInstalledBookUseCaseImpl`, `InstallBookUseCaseImpl`, `UninstallBookUseCaseImpl` implement the
   `fun interface`s of `:domain/booklibrary/usecase` (the only use cases with a platform implementation, `UseCaseShapeTest` in pws-core).
 - ✅ **Nested transactions behave like on the JVM driver** (the inner block joins the outer one; the outer `Left` rolls back) also with SQLCipher —
-  `NestedTransactionCompatModeTest` (`:data:db-android`, Robolectric: **runs on the owner's Mac only**, not in the agent sandbox).
+  `NestedTransactionCompatModeTest` (`:data:db-android`, Robolectric: **runs in CI and on the owner's Mac**, not in the agent sandbox).
 - ⚠️ **Robolectric tests are not run in the agent sandbox** (linux-arm64): `:data:db-android`, `:app-compose`, `:data:content-delivery` unit tests that need
   native SQLite or `Context` are compiled here and run on the Mac — say "not run" in reports, do not claim them green.
+
+### The user's data (plan `2026-12-23_user-data-safety`)
+
+- ❌ **Never delete or overwrite the only copy** (database, pending restore, safety copy, old database, stored passphrase, its key): rename or copy
+  until a checked replacement is next to it. Every line of `:app-compose` and `:data:db-android` that deletes, renames or overwrites is listed with
+  its reason — `OnlyCopyIsNeverDeletedTest`. In `:data:content-delivery` and pws-core it is enforced on review.
+- ❌ **One door to the database and to its passphrase** (`DatabaseStartup` → `PwsDatabaseProvider.open` → `DatabaseOpener`, `DatabaseKeys`) —
+  `OneDoorToDatabaseTest`.
+- ❌ **A new passphrase only when there is no `pws.db`** — `DatabaseKeysTest`. A failure to open is an answer with a reason, never a crash
+  loop or an automatic new database — `DatabaseOpenerTest`, `DatabaseStartupTest`.
+- ❌ **Exception messages never leave the phone** (they quote song texts): report through `Telemetry.recordError` with a literal label; crashes
+  go through the crash transformer — `TelemetryCarriesNoMessageTest`, `WithoutMessagesTest`. Data is never put into an event or an attribute
+  (enforced on review; `TelemetryPrivacy` of pws-core drops unknown keys).
+- ✅ **Data that comes by itself is applied once per book and keeps what the phone has** — `PendingRestoreTest`, `PendingRestoreSafetyTest`,
+  `BackupWiringTest`; records of an old database go the same way — `LegacyRecordsHandOverTest`, `LegacyRecordsAtFirstLaunchTest`.
 
 ### Secrets / signing
 

@@ -60,9 +60,27 @@ bundles (see [`data-security.md`](data-security.md)).
 | Passphrase (per device)   | `KeyManager` → Keystore AES-GCM key, ciphertext in `SharedPreferences`           |
 | Bundle decryption key     | `DbKeyConfig` → XOR-obfuscated `BuildConfig`                                     |
 | File that does not open   | `SelfHealingOpenHelperFactory` + `discardHalfCreatedDatabase`                    |
-| Legacy migration          | `migrateDataFromPrevDatabase()`, `getUserData()` → `Backup`                     |
+| Legacy migration          | `migrateDataFromPrevDatabase()`, `getUserData()` → `Backup`                      |
+| Legacy quarantine         | `recheckQuarantinedDatabases()`: encrypted files that were given up unread       |
+| Set aside ("start afresh")| `DatabaseFiles` → `databases/unopened/`                                          |
 | Legacy read               | `openReadOnlyDatabase()` (plain SQLite, then SQLCipher)                          |
 | Schema/DAO                | (lives in `pws-core:data:db-room`)                                               |
+
+---
+
+## What lies on the phone
+
+| What | Where | Who writes |
+|---|---|---|
+| the user's data and the books | `databases/pws.db`, encrypted | `:data:db-android`, pws-core repositories |
+| its passphrase | `shared_prefs/pws_db_security_v2.xml`, encrypted with a Keystore key | `KeyManager` |
+| the safety copy | `filesDir/user_data_safety_copy.yaml`, not encrypted by the app | `SafetyCopy` |
+| records that wait for their books | `filesDir/pending_user_restore*.yaml`, not encrypted by the app | `PendingRestore` |
+| old and set aside databases | `databases/legacy-migrated/`, `databases/unopened/` | never deleted |
+
+The full table, with what a backup and a device transfer take, is in [`data-security.md`](data-security.md). `PendingRestore` applies
+each record once, when its book is installed, and keeps what the phone has (`RestorePolicy.KeepExisting`); a manual import overwrites
+for the installed books and leaves the rest waiting.
 
 ---
 
@@ -153,9 +171,9 @@ Key names live in `ThemePreferences.kt` (G3: never rename). `pws-app-preferences
 The domain contract is in [`../../pws-core/docs/ARCHITECTURE.md`](../../pws-core/docs/ARCHITECTURE.md) (*Error model*, *Transactions*) and
 [`../../pws-core/docs/DATA_FLOW.md`](../../pws-core/docs/DATA_FLOW.md). What this repo adds:
 
-- **One catching helper per module**, `catchingFailure { }` (`:data:content-delivery`, `:app-compose`): `CancellationException` first rethrown, an `Exception` becomes
+- **One catching helper per module**, `catchingFailure { }` (`:data:content-delivery`, `:data:db-android`, `:app-compose`): `CancellationException` first rethrown, an `Exception` becomes
   `Result.failure`. A cancelled install / import / backup export is not a failure: no `recordError`, no `DownloadState.Error`. Ratchet: `AdapterCatchingRatchetTest`
-  (`app-compose`, `KNOWN_*` only shrinks). Known exceptions with a reason: the RuStore SDK boundary and AppMetrica activation still catch `Throwable` (an SDK may throw `Error`) —
+  (`app-compose`, `KNOWN_*` only shrinks; it scans `:app-compose` and `:data:content-delivery` — for `:data:db-android` the rule is enforced on review). Known exceptions with a reason: the RuStore SDK boundary and AppMetrica activation still catch `Throwable` (an SDK may throw `Error`) —
   open question for the owner (note O-11.2-6, step 11.2).
 - **Port results** in this repo are `Either<DomainError, T>` where the port is a pws-core repository (`BookCatalogRepositoryImpl` → `Infrastructure("fetch catalog", cause)`;
   uninstall of a built-in book → `Validation(NotAllowed, "book")`, `NotFound(InstalledBook, id)`). Install progress stays a `Flow<DownloadState>`; `DownloadState.Error.message` is still an
@@ -180,4 +198,4 @@ See `AGENTS.md` § 3 for the table. Flavor source sets in `app-compose/src/<flav
 - [`../AGENTS.md`](../AGENTS.md) — full operational runbook
 - [`../../pws-core/AGENTS.md`](../../pws-core/AGENTS.md) — core library guide
 
-Last reviewed: 2026-12-23 (user data safety, stage 18.3)
+Last reviewed: 2026-12-24 (user data safety, stage 23.1)

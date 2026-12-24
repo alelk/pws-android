@@ -4,7 +4,8 @@
 
 `PwsBackupAgent` uses Android **Key-Value Backup** (KVB):
 
-1. `onBackup()` serialises user data (favorites, tags, history, edited songs) to YAML and writes it
+1. `onBackup()` serialises user data (edited songs, favorites, history, the user's tags and the built-in ones with their
+   songs, the priority of every installed book, the theme — plus what still waits in the pending file) to YAML and writes it
    to the KVB stream. If the database is not ready (`DatabaseStartup`), or the copy has no edited song, favorite, view or own tag, it
    writes nothing and the previous copy stays in the cloud.
 2. Android transports that stream to Google Drive.
@@ -33,9 +34,13 @@ cloud or to a file is the database plus this file.
 No copy is deleted because of an error. Errors go to AppMetrica as `pending_restore_unreadable`,
 `pending_restore_refused` (attribute `stage`: the section) and `pending_restore_failed` (`stage`: what the app was doing).
 
-A file of 3.4.0–3.8.1 is compared with the database at the first launch of a newer version: if any favorite, view, edited
-song or tag name of the installed books is already there, their part is taken for applied and only the rest is kept. So is
-a part with nothing but book priorities and the theme: it leaves no trace to look for.
+A file of 3.4.0–3.8.1 is compared with the database at the first launch of a newer version: if any favorite, view (with
+its time), edited song or own tag name of the installed books is already there, their part is taken for applied and only
+the rest is kept. So is a part with nothing but book priorities and the theme: it leaves no trace to look for. A file with
+a record that cannot be read is taken for not applied.
+
+A restore from a copy adds what is missing and does not overwrite what is on the phone (`RestorePolicy.KeepExisting`): an
+edited song, the colour and priority of a tag, a disabled book and a chosen theme stay. A manual import overwrites.
 
 ## Prerequisites
 
@@ -44,7 +49,7 @@ a part with nothing but book priorities and the theme: it leaves no trace to loo
 - Google account signed in on the device
 - **Settings → System → Backup** → "Back up to Google Drive" enabled
 - USB debugging enabled, `adb` connected
-- Debuggable APK installed (`./gradlew :app-compose:assembleFullDebug` works fine)
+- Debuggable APK installed (`./gradlew :app-compose:assembleRuDebug`: the commands below use its package)
 
 ## Step-by-step
 
@@ -161,6 +166,10 @@ The active transport on a device with Google Play Services is typically
 
 ## What is NOT backed up (by design)
 
-`data_extraction_rules.xml` / `backup_rules.xml` exclude what only a key of this phone opens and what describes such a file; the
-file-by-file table is in [`data-security.md`](data-security.md#files-of-the-app-backup-and-device-transfer). Only the YAML backup
-produced by `PwsBackupAgent` is sent to Google.
+Only the YAML produced by `PwsBackupAgent` is sent to Google. Not in it: the books (they are installed again), the settings of
+the app other than the theme, purchases, the consent to telemetry.
+
+Device-to-device transfer works with files: `data_extraction_rules.xml` / `backup_rules.xml` exclude what only a key of this
+phone opens and what describes such a file; the file-by-file table is in
+[`data-security.md`](data-security.md#files-of-the-app-backup-and-device-transfer). The safety copy and the pending files are not
+excluded. Whether the transfer of this app runs on files at all is not checked on a device.

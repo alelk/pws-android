@@ -79,16 +79,16 @@ RuStore (plan 2026-09-29):
   `none` / `read_failed`), `source=legacy_rustore`. Без дат и идентификаторов покупок.
 - `legacy_migration` — перенос данных из старой БД: `source` (имя файла), `result`
   (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле, повтора нет;
-  `failed_retry` / `failed_gave_up` — файл не открылся, не прочитался вид записей, записи не удалось отложить или нет места на
-  диске: последние два — `attempt` = 0, попытка не считается; `failed_gave_up` — и тогда, когда ни один из пяти запусков не дошёл
-  до конца: файл уходит в карантин без шестого; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
+  `failed_retry` — файл не открылся, не прочитался вид записей, записи не удалось отложить или нет места на диске: в последних
+  двух случаях `attempt` = 0, попытка не считается; `failed_gave_up` — пятая засчитанная попытка тоже не удалась, или ни один из
+  пяти запусков не дошёл до конца: тогда файл уходит в карантин без шестого; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
   `source` вида `legacy-migrated/pws.3.2.3.db` — база, возвращённая из карантина (K1: не открывалась нынешним ключом, открылась
   старым; `failed_retry` у неё — повтор в следующей версии приложения),
   `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
   `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
-  `flavor_startup_failed`.
+  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым).
 
 Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
 
@@ -132,7 +132,8 @@ User properties: `flavor`, `bundle_variant`, `device_language`, `installed_books
 `suppressed`; из сообщения SQLite остаётся только код (`code 787 SQLITE_CONSTRAINT_FOREIGNKEY`). Для пойманных ошибок
 функция вызывается в `recordError`, для падений — в `withCrashTransformer`. Поэтому в консоли класс любого исключения —
 `MessagelessThrowable`, а настоящий класс стоит в сообщении; читаемым в release его держит
-`-keepnames class * extends java.lang.Throwable`.
+`-keepnames class * extends java.lang.Throwable`. Держат это `TelemetryCarriesNoMessageTest` (в том числе: метка `recordError` —
+всегда строковый литерал) и `WithoutMessagesTest`; отчёты настоящей SDK и release-сборка этим не проверены.
 
 Формулировки для пользователя — [`privacy-policy.md`](privacy-policy.md).
 
@@ -365,4 +366,4 @@ Event sent: screen_view with value {"screen":"HomeScreen"}
 
 ---
 
-Last reviewed: 2026-08-15
+Last reviewed: 2026-12-24 (user data safety, stage 23.1)

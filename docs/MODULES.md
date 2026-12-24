@@ -61,6 +61,9 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   BackupManager.kt                 export / restore of user data
   PwsBackupAgent.kt                Android Backup agent
   PendingRestore.kt                applies the copy from the old phone, a manual import and the records of an older database book by book
+  PendingRestoreFiles.kt           its files and the moves between them
+  BackupRestoreEvents.kt           the `backup_restore` event: counts only
+  LegacyMigrationGate.kt           nothing installs books or restores data before the legacy migration
   SafetyCopy.kt                    copy of the user's data next to the database, for when its file is lost
   telemetry/                       AppMetrica adapter, consent
   CatchingFailure.kt               the module's one catching helper (cancellation rethrown first)
@@ -80,6 +83,9 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   migrateDataFromPrevDatabase.kt   legacy database files: attempts, quarantine
   LegacyUserData.kt                the user's records of a legacy database as a Backup, handed over to the pending restore
+  LegacyBooksInstallation.kt       the books of a legacy database, in one transaction
+  LegacyQuarantine.kt              encrypted databases that were given up unread come back from quarantine
+  CatchingFailure.kt               the module's one catching helper
   openReadOnlyDatabase.kt          read-only access to legacy DB files
   MigrationDbSource.kt             one read interface over both SQLite drivers
   DbKeyConfig.kt                   XOR-obfuscated BuildConfig content key reconstruction
@@ -88,6 +94,9 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   security/KeyManager.kt           its Android side (Keystore AES-GCM key + SharedPreferences)
   support/                         legacy DB schema helpers (1x/2x providers)
 ```
+
+Startup order, the stores on the phone and the screen shown when the database does not open:
+[`ARCHITECTURE.md`](ARCHITECTURE.md#startup).
 
 ### `:data:content-delivery`
 
@@ -131,4 +140,4 @@ e2e/
 | Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
 | E2E smoke (Maestro, RU flavor)    | `./e2e/scripts/run-compose.sh --flavor ru`        |
 
-Last reviewed: 2026-12-23 (user data safety, stage 18.3)
+Last reviewed: 2026-12-24 (user data safety, stage 23.1)

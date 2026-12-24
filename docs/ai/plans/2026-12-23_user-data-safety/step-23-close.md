@@ -55,7 +55,31 @@ related: [ README.md, findings.md, ../../../testing-backup-real-device.md, ../..
 - `findings.md` → новый раздел «Итог»: каждая находка → этап, коммит, тест. Не исправленное названо с причиной.
 
 **Готово, когда:** 10 утверждений документов сверены с кодом, список — в заметках, расхождений нет; `AgentsFactsTest` зелёный.
-**Заметки исполнителя:** —
+**Заметки исполнителя** (2026-12-24):
+
+Сверено с кодом (утверждение → где проверено):
+
+1. Новый пароль базы — только без `pws.db`; без базы любой отказ прочитать прежний ведёт к v1 или новому — `DatabaseKeys.passphrase`.
+2. С базой: v1 есть, но не читается → «недоступен», а не «потерян»; непрочитанный файл ключа при читаемом v1 → v1 — `DatabaseKeys`.
+3. Открывает базу только `DatabaseStartup`; порядок: копия → открытие → отложенное, задачи flavor'а, миграция → ворота —
+   `DatabaseStartup`, `PwsDatabaseProvider`, `LegacyMigrationGate`.
+4. Страховочная копия: не чаще раза в минуту, пустая не заменяет непустую, неполная не заменяет никакую — `SafetyCopy`.
+5. Правила backup/transfer: три секции двух XML совпадают с таблицей «Files of the app» — `res/xml/*.xml`, `BackupRulesTest`.
+6. `onBackup` пишет только при готовой базе и непустой копии; копия — база ∪ отложенное — `PwsBackupAgent`, `BackupManager`.
+7. Сообщения исключений не уходят: `recordError` и crash transformer идут через `withoutMessages` — `AppMetricaTelemetry`.
+8. Поля `backup_restore` и `database_open` — только числа и слова закрытых списков — `BackupRestoreEvents`, `DatabaseStartup`.
+9. Попытка миграции не считается при полном диске, непрочитанном ключе и незаписанных записях; предел 5 —
+   `migrateDataFromPrevDatabase`, `LegacyQuarantine`.
+10. Терпимое чтение: пропуск по записям, тег теряется целиком только без имени или цвета, предел 64 × 1024 × 1024 — `BackupReader`,
+    `yamlConverter`.
+11. `TelemetryPrivacy` отбрасывает неизвестные ключи; `catchingFailure` есть в трёх модулях, ratchet смотрит два —
+    `AdapterCatchingRatchetTest`.
+12. Обновление сборника переносит записи за песней; свой тег не блокирует установку — `SmartSongBinder`, `BookContentWriterImpl`.
+
+Расхождения, исправленные в документах (код менять не пришлось): таблица паролей в `data-security.md` (колонка «без базы» и две строки
+«с базой»); `AGENTS.md` — `BackupService` живёт в pws-core; не было правил L5 и L8; `monitoring.md` — не было
+`app_settings_corrupted`; `ARCHITECTURE.md` — не назван `catchingFailure` в `:data:db-android`; `MODULES.md` — не было новых файлов;
+`testing-backup-real-device.md` — пакет не того flavor'а при `assembleFullDebug`; документы pws-core не обновлялись с начала плана.
 
 ---
 

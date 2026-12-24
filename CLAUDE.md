@@ -52,7 +52,10 @@ glue.
 
 **Current plan (in progress; В1–В7 accepted by default, README §12.3):**
 [`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost (restore from the
-old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. Step 17 is urgent: it should ship in 3.8.2.
+old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. **Steps 17–22 and stage 23.1 (documents)
+are done** on `feature/user-data-safety` of both repos (step 17 also alone on `fix/pending-restore`; it should ship in 3.8.2), not pushed; 23.2
+(re-check) and 23.3 (acceptance) are not finished, 19.6 goes with a later release. Open items: [findings.md](docs/ai/plans/2026-12-23_user-data-safety/findings.md) («Итог»).
+**Not run:** Robolectric, CI (Android needs a released pws-core first), Keystore / SQLCipher and everything else on a device, release builds (R8) and e2e, Kotlin/Native, `compileKotlin` of pws-v2x after step 22.
 
 **Previous plan:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
 (lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
