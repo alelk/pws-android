@@ -87,9 +87,7 @@ related: [ README.md, findings.md ]
 
 ---
 
-## Этап 26.4 — Экран не гаснет на песне · модель: sonnet · ★ В2
-
-Ответ владельца «нет» → этап `skipped`, строка в журнале.
+## Этап 26.4 — Экран не гаснет на песне · модель: sonnet
 
 **Прочитать:** `F/app/AppRoot.kt` (`onKeepScreenOnChanged`), `S/SongDetailScreen.kt`, `S/SongDetailBySongIdScreen.kt`; `MainActivity.setKeepScreenOn` (pws-android) — не менять.
 

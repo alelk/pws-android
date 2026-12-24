@@ -53,7 +53,7 @@ glue.
 **Current plan:** [`2026-12-24_find-and-open-song`](docs/ai/plans/2026-12-24_find-and-open-song/README.md) — a song is found by its first words and
 opens without waiting (search results, search screens, song pager); steps 24–27, almost all code is in `pws-core`. Branch
 `feature/find-and-open-song` in both repos: the plan, the measuring tools and the documents are done (24.0), stages 24.1+ are not started.
-Orchestrator entry: README §7.2, §8. Not merged into `next` before 3.8.2 is in the stores (В1).
+Orchestrator entry: README §7.6, §8. Merged into `next` when it is closed, then released together with the data fixes as one version, 3.9.0 (В1).
 
 **Previous plan:** [`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost; steps 17–23
 are done and merged into `next` of both repos (PR #111, `pws` 4.0.0-rc.2), **not in the stores yet** (3.8.1 there overwrites restored data on every start).

@@ -83,9 +83,9 @@ class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, tele
 
 1. Общий `F/search/LiveSearchContent.kt` — что показать под полем, для обоих экранов: `Searching` без результатов → строка загрузки; результаты есть → список (крутилка только в поле);
    `nothingFound` → `SearchEmptyContent(query)`; `Failed` → `ErrorContent` с `search_error_title` и `onRetry`. Полки и «недавние» на «Доме» при непустом запросе скрыты, как сейчас.
-2. «Дом» (DF15, ★ В3): открытие песни запрос **не** стирает. `OnTabReselected(Home)`: запрос не пуст → стереть; пуст → прокрутить вверх, как сейчас.
+2. «Дом» (DF15): открытие песни запрос **не** стирает. `OnTabReselected(Home)`: запрос не пуст → стереть; пуст → прокрутить вверх, как сейчас.
 3. Вкладка «Поиск»: `requestFocus()` — только при пустом запросе (DF16); `OnTabReselected(Search)`: стереть запрос и дать фокус полю. «Отмена» работает как раньше.
-4. ★ В4: удалить чипы и `SearchScope`, строки `search_scope_*` в четырёх локалях.
+4. Удалить чипы и `SearchScope` (DF17), строки `search_scope_*` в четырёх локалях.
 5. Удалить мёртвое (DF17): `SearchResultsScreen`, `SharedScreens.SearchResults` и регистрацию, `SearchResultsList`. Проверить `grep -rn "SearchResults\b" pws-core pws-android --include=*.kt`: остаться может только
    доменное `SongSearchResult`.
 6. Галерея: записи `home-search-empty`, `home-search-failed`, `home-searching-with-old-results`, `search-failed`, `search-empty` — из `LiveSearchState`.
