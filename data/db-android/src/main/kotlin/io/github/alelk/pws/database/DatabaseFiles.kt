@@ -17,7 +17,7 @@ import java.util.Locale
  */
 internal class DatabaseFiles(private val database: File) {
   /** What the app has set aside: databases, a directory each, and copies of the file of the passphrase. The app never reads them. */
-  val unopened = File(database.parentFile, "unopened")
+  val unopened = File(database.parentFile, UNOPENED)
 
   private val moving = File(unopened, "moving")
 
@@ -63,6 +63,14 @@ internal class DatabaseFiles(private val database: File) {
     val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
     return generateSequence(1) { it + 1 }.map { File(unopened, if (it == 1) time else "$time-$it") }.first { !it.exists() }
   }
+}
+
+private const val UNOPENED = "unopened"
+
+/** Has a database been set aside in the directory [databases]. What cannot be told is taken for yes. */
+internal fun hasSetAsideDatabase(databases: File): Boolean {
+  val unopened = File(databases, UNOPENED)
+  return unopened.exists() && unopened.listFiles()?.any { it.isDirectory && !it.list().isNullOrEmpty() } != false
 }
 
 /** A directory that cannot be read is not an empty one. */

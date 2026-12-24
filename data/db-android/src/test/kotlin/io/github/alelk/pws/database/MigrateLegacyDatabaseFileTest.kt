@@ -1,6 +1,7 @@
 package io.github.alelk.pws.database
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.execSQL
 import androidx.room.useWriterConnection
 import androidx.room.withTransaction
@@ -47,7 +48,7 @@ class MigrateLegacyDatabaseFileTest :
     /** Places the fixture where the fork kept its database and clears any state of previous runs. */
     fun placeForkDatabase(fixture: Pair<File, String> = v11Fixture) {
       context.getSharedPreferences("pws_legacy_migration", Context.MODE_PRIVATE).edit().clear().commit()
-      quarantinedFile().delete()
+      quarantinedFile().parentFile!!.deleteRecursively()
       // Own temp dir: the per-flavor test tasks of this module run in parallel.
       val tmp = createTempDirectory("pws-legacy-file-test").toFile()
       fixture.first.unzip(tmp)
@@ -106,6 +107,24 @@ class MigrateLegacyDatabaseFileTest :
 
       scenario("a second run finds nothing to migrate") {
         migrateDataFromPrevDatabase(context, db, ByteArray(0)) shouldHaveSize 0
+      }
+    }
+
+    // Only that the recheck is wired into the start: a database that the present passphrase opens. What it brings back needs SQLCipher.
+    feature("DS20: an encrypted database in quarantine is looked at on the start of the app") {
+      placeForkDatabase()
+      legacyFile().delete()
+      val quarantined = File(quarantinedFile().parentFile, "pws.3.2.3.db")
+      quarantined.parentFile!!.mkdirs()
+      SQLiteDatabase.openOrCreateDatabase(quarantined, null).close()
+      val db = pwsDbForTest(inMemory = true, "pws-db")
+
+      val outcomes = migrateDataFromPrevDatabase(context, db, ByteArray(0))
+
+      scenario("it is marked as readable and stays where it is") {
+        outcomes shouldHaveSize 0
+        context.getSharedPreferences("pws_legacy_migration", Context.MODE_PRIVATE).getString("quarantine:pws.3.2.3.db", null) shouldBe "read"
+        quarantined.exists() shouldBe true
       }
     }
 

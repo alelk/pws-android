@@ -29,6 +29,11 @@ class BackupRulesTest :
       rows.map { it.carried }.distinct().filterNot { it in setOf("yes", "excluded", "with its directory", "never") }.shouldBeEmpty()
     }
 
+    test("an encrypted database of an older version opens on this phone only, so it is excluded with its side files") {
+      val files = listOf("pws.3.2.3.db", "pws.3.3.0.db").flatMap { name -> listOf("", "-journal", "-wal", "-shm").map { "database:$name$it" } }
+      excluded shouldContainAll files
+    }
+
     test("Android takes a path of a rule literally, so an excluded one has no wildcard") {
       excluded.filter { "*" in it }.shouldBeEmpty()
     }

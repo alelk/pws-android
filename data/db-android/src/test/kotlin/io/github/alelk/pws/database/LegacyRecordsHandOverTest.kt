@@ -182,10 +182,19 @@ class LegacyRecordsHandOverTest :
       phone.accepted.map { it.kinds() } shouldContainExactly listOf(EVERY_KIND)
     }
 
-    test("every file is migrated, the newest version first: where two disagree, the first one is right") {
-      fun version(name: String) = name.removePrefix("pws.").removeSuffix(".db").split('.').map { it.toInt() }
-      DATABASE_PREV_NAMES.map(::version) shouldBe
-        DATABASE_PREV_NAMES.map(::version).sortedWith(compareByDescending<List<Int>> { it[0] }.thenByDescending { it[1] }.thenByDescending { it[2] })
+    test("every file is migrated, the newest database first: where two disagree, the first one is right") {
+      // by age, not by number: 3.2.0-rc.1 … rc.7 made pws.3.3.0.db before 3.2.0 made pws.3.2.3.db
+      DATABASE_PREV_NAMES.toList() shouldBe listOf(
+        "pws.3.2.3.db",
+        "pws.3.3.0.db",
+        "pws.3.0.0.db",
+        "pws.2.3.0.db",
+        "pws.2.0.0.db",
+        "pws.1.8.0.db",
+        "pws.1.2.0.db",
+        "pws.1.1.0.db",
+        "pws.0.9.1.db",
+      )
 
       val dir = tempdir()
       val files = listOf("pws.3.0.0.db", "pws.2.3.0.db", "pws.2.0.0.db").map { File(dir, it) }

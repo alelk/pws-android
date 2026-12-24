@@ -65,6 +65,16 @@ class LegacyFileWaitsForKeyTest :
       }
     }
 
+    test("that the file waits is an error to report once per version of the app, however long it waits") {
+      val phone = Phone(V1.Throws)
+      suspend fun launch(appVersion: String): Boolean {
+        phone.attempts.restart()
+        return listOf(phone.launch()).reportingWaitOncePerVersion(phone.attempts, appVersion).single().isNewWait
+      }
+
+      listOf("3.8.2", "3.8.2", "3.8.2", "3.9.0", "3.9.0").map { launch(it) } shouldContainExactly listOf(true, false, false, true, false)
+    }
+
     test("attempts that were counted before are neither lost nor used up by waiting") {
       val phone = Phone(V1.Throws)
       phone.attempts.edit().putInt("attempts:pws.3.2.3.db", LEGACY_MAX_ATTEMPTS - 1).commit()

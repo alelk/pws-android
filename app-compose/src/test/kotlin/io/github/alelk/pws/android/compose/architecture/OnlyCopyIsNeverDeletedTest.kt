@@ -101,7 +101,7 @@ private class Place(val file: String, val line: String, val reason: String, val 
 private const val STAGED = "a staged file; until the rename the data is in `pending`, after a failed import in the user's own file"
 private const val ATOMIC = "the new content is whole and on the disk; the callers keep the old one aside or it is already applied (step 17)"
 private const val HALF_CREATED = "a database without one record: user_version = 0, checked by opening it"
-private const val QUARANTINE = "the source is moved, or copied and then deleted; it stays in legacy-migrated"
+private const val QUARANTINE = "the source is moved, or copied and then deleted, to a name that no file has; it stays in legacy-migrated"
 
 private const val SET_ASIDE = "the user's own decision (step 20.5): the files go to `unopened`, only to a name that is not taken; the user's data is in" +
   " the pending restore by then"
@@ -135,13 +135,8 @@ private val KNOWN: List<Place> = listOf(
   Place("BackupFileActions.kt", "withContext(ioDispatcher) { File(cacheDir, tempName).writeText(text) }", "a temporary file of the export"),
   Place("BackupFileActions.kt", "output.use { out -> file.inputStream().use { it.copyTo(out) } }", "to the file the user has chosen for the export"),
   Place("BackupFileActions.kt", "file.delete()", "a temporary file of the export"),
-  Place(
-    "migrateDataFromPrevDatabase.kt",
-    "if (target.exists()) target.delete()",
-    "NOT SAFE: an older quarantined database of the same name is lost; goes away in step 21.4",
-  ),
-  Place("migrateDataFromPrevDatabase.kt", "if (!source.renameTo(target)) {", QUARANTINE),
-  Place("migrateDataFromPrevDatabase.kt", "source.copyTo(target, overwrite = true)", QUARANTINE),
+  Place("migrateDataFromPrevDatabase.kt", "if (!source.renameTo(moved)) {", QUARANTINE),
+  Place("migrateDataFromPrevDatabase.kt", "source.copyTo(moved)", QUARANTINE),
   Place("migrateDataFromPrevDatabase.kt", "source.delete()", QUARANTINE),
   Place("discardHalfCreatedDatabase.kt", "return deleteDatabaseFiles(dbFile)", HALF_CREATED),
   Place("discardHalfCreatedDatabase.kt", "val deleted = dbFile.delete()", HALF_CREATED),

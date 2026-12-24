@@ -79,11 +79,14 @@ RuStore (plan 2026-09-29):
   `none` / `read_failed`), `source=legacy_rustore`. Без дат и идентификаторов покупок.
 - `legacy_migration` — перенос данных из старой БД: `source` (имя файла), `result`
   (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле, повтора нет;
-  `failed_retry` / `failed_gave_up` — файл не открылся, не прочитался вид записей или записи не удалось отложить: последнее —
-  `attempt` = 0, попытка не считается; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
+  `failed_retry` / `failed_gave_up` — файл не открылся, не прочитался вид записей, записи не удалось отложить или нет места на
+  диске: последние два — `attempt` = 0, попытка не считается; `failed_gave_up` — и тогда, когда ни один из пяти запусков не дошёл
+  до конца: файл уходит в карантин без шестого; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
+  `source` вида `legacy-migrated/pws.3.2.3.db` — база, возвращённая из карантина (K1: не открывалась нынешним ключом, открылась
+  старым; `failed_retry` у неё — повтор в следующей версии приложения),
   `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
-  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key`, `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
+  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
   `flavor_startup_failed`.
 

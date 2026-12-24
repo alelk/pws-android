@@ -3,6 +3,7 @@ package io.github.alelk.pws.android.compose
 import io.github.alelk.pws.database.LegacyMigrationOutcome
 import io.github.alelk.pws.database.MigrationCount
 import io.github.alelk.pws.database.MigrationReport
+import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -96,5 +97,24 @@ class LegacyMigrationGateTest :
         ),
       )
       errors shouldContainExactly listOf("legacy_migration_gave_up", "legacy_migration_waiting_for_key")
+    }
+
+    test("a wait that has been reported is an event and not an error any more") {
+      val errors = mutableListOf<String?>()
+      val events = mutableListOf<String>()
+      val telemetry = object : Telemetry by NoOpTelemetry {
+        override fun recordError(throwable: Throwable, message: String?, attributes: Map<String, String>) {
+          errors += message
+        }
+        override fun event(name: String, params: Map<String, Any?>) {
+          events += name
+        }
+      }
+      val waiting = LegacyMigrationOutcome("pws.3.2.3.db", LegacyMigrationOutcome.Result.WAITING_FOR_KEY, null, attempt = 0, durationMs = 3)
+
+      telemetry.reportLegacyMigration(listOf(waiting.copy(isNewWait = false)))
+
+      events shouldContainExactly listOf("legacy_migration")
+      errors.shouldBeEmpty()
     }
   })

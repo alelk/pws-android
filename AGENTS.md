@@ -140,6 +140,7 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
   ├ migrateDataFromPrevDatabase.kt   legacy database files: attempts, quarantine (never deleted)
+  ├ LegacyQuarantine.kt          encrypted ones that were given up unread come back from quarantine
   ├ LegacyUserData.kt            the user's records of a legacy database → Backup → the pending restore of the shell
   ├ LegacyBooksInstallation.kt   the books of a legacy database: into an empty current one, in one transaction
   ├ CatchingFailure.kt           the module's one catching helper

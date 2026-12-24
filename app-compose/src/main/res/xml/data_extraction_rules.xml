@@ -11,6 +11,10 @@
         <exclude domain="database" path="pws.3.2.3.db-journal" />
         <exclude domain="database" path="pws.3.2.3.db-wal" />
         <exclude domain="database" path="pws.3.2.3.db-shm" />
+        <exclude domain="database" path="pws.3.3.0.db" />
+        <exclude domain="database" path="pws.3.3.0.db-journal" />
+        <exclude domain="database" path="pws.3.3.0.db-wal" />
+        <exclude domain="database" path="pws.3.3.0.db-shm" />
         <!-- What the app keeps and never reads: databases of older versions, databases set aside, copies of the file of the passphrase. -->
         <exclude domain="database" path="legacy-migrated" />
         <exclude domain="database" path="unopened" />
@@ -37,6 +41,10 @@
         <exclude domain="database" path="pws.3.2.3.db-journal" />
         <exclude domain="database" path="pws.3.2.3.db-wal" />
         <exclude domain="database" path="pws.3.2.3.db-shm" />
+        <exclude domain="database" path="pws.3.3.0.db" />
+        <exclude domain="database" path="pws.3.3.0.db-journal" />
+        <exclude domain="database" path="pws.3.3.0.db-wal" />
+        <exclude domain="database" path="pws.3.3.0.db-shm" />
         <!-- What the app keeps and never reads: databases of older versions, databases set aside, copies of the file of the passphrase. -->
         <exclude domain="database" path="legacy-migrated" />
         <exclude domain="database" path="unopened" />

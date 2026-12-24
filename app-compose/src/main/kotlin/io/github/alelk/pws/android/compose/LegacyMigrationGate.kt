@@ -49,12 +49,14 @@ internal fun Telemetry.reportLegacyMigration(outcomes: List<LegacyMigrationOutco
           mapOf(TelemetryAttr.SOURCE to outcome.sourceName, TelemetryAttr.RESULT to outcome.result.id),
         )
 
-      LegacyMigrationOutcome.Result.WAITING_FOR_KEY ->
+      // It may wait forever: the event says so at every launch, the error once per version.
+      LegacyMigrationOutcome.Result.WAITING_FOR_KEY -> if (outcome.isNewWait) {
         recordError(
           IllegalStateException("legacy database waits for its key", outcome.cause),
           "legacy_migration_waiting_for_key",
           mapOf(TelemetryAttr.SOURCE to outcome.sourceName),
         )
+      }
 
       else -> Unit
     }
