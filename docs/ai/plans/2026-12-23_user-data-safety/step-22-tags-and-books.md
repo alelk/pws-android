@@ -135,7 +135,15 @@ related: [ README.md, findings.md ]
 | оба теста предела | занят один номер 99 999 → отказ | заняты все номера → отказ |
 
 **Готово, когда:** `CustomTagIdTest` зелёный; `compileKotlin` в `pws-v2x` зелёный.
-**Заметки исполнителя:** —
+**Заметки исполнителя:**
+
+**Статус: done (2026-12-24).** Не коммичено. Замки `PENDING(22.2)` включены, ожидания не правились.
+
+- `nextCustomTagId(): TagId.Custom?`; в `TagDao` заняты номера всех тегов с id `custom-…`, а не только `predefined = 0`: вставка с занятым id
+  упала бы. Отказ — общая `customTagLimitReached()`.
+- Ожидания из таблицы изменены; fake'и порта в `features` получили `TagId.Custom?` (со старой сигнатурой — `AbstractMethodError`).
+- Android: только `BackupManagerTest` (`checkNotNull`).
+- `compileKotlin` в `pws-v2x` **не запускался**: репозитория нет в этой сборке.
 
 ---
 
@@ -156,7 +164,16 @@ related: [ README.md, findings.md ]
 иначе вторая часть копии найдёт не тот тег.
 
 **Готово, когда:** `NamesakeTagInstallTest` зелёный; `BookLibraryGolden` и `RESTORED_TABLES` не изменились.
-**Заметки исполнителя:** —
+**Заметки исполнителя:**
+
+**Статус: done (2026-12-24).** Не коммичено. Замки `PENDING(22.3)` включены, ожидания не правились.
+
+- Общее имя — `namesakeTagName` (domain). «Свой» тег при установке: `predefined = false` или id `custom-…` (только переименование, не удаление).
+- O-22.1-4: новый тест в `NamesakeTagInstallTest`; красный на прежнем коде (`core-22.3-red-custom.log`): «Mine» получал имя и цвет тега сборника
+  и его песню.
+- O-22.1-7: в `RESTORED_TABLES` изменены только `tags` и `song_tags` (`Second` → `custom-00001`, новый `Shared (2)`, встроенный `shared` сохранил
+  `#0a141e`); тест B4 в `RestoreKeepsPhoneDataTest` переписан. `BookLibraryGolden` не менялся.
+- Robolectric-тесты pws-android (`BackupGoldenTest`, миграция старой базы) не запускались.
 
 ---
 
@@ -200,7 +217,13 @@ related: [ README.md, findings.md ]
 экран не переведён целиком (`KNOWN_MISSING_KEYS`) и показывает английский текст; одну строку туда не добавлять.
 
 **Готово, когда:** `ResourceKeysParityTest` зелёный, список пропусков не изменился.
-**Заметки исполнителя:** —
+**Заметки исполнителя:**
+
+**Статус: done (2026-12-24).** en, ru, uk. В ru/uk взято «категории» — так называется вкладка (на экране песни — «Теги»). Заодно в uk
+«вибране» → «обраним», как в остальных строках. `ResourceKeysParityTest` зелёный, список пропусков не менялся.
+
+**Gate 22.2, 22.3, 22.5:** `.gate/core-gate.sh 22.3` — `exit=0`; `.gate/android-gate.sh 22.3` + `check.py` — оба списка пустые (падают только
+известные Robolectric-классы); baseline'ы не менялись. Ждут `PENDING(22.4)`: 9 тестов. Не запускалось: Kotlin/Native (iOS), Robolectric.
 
 ---
 

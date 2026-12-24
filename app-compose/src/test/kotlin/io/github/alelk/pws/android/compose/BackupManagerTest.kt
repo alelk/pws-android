@@ -99,7 +99,7 @@ class BackupManagerTest :
           // edited lyric on song #2
           source.songDao().update(source.songDao().getById(SongId(2L))!!.copy(lyric = "my edited lyric", edited = true))
           // custom tag on song #1
-          val tagId = source.tagDao().getNextCustomTagId()
+          val tagId = checkNotNull(source.tagDao().getNextCustomTagId())
           source.tagDao().insert(
             Arb.tagEntity(
               id = Arb.constant(tagId),
