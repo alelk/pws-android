@@ -249,6 +249,8 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 
 - ✅ **Storage names are pinned (G3)**: DataStore `app-settings`, `pws-app-preferences`, SharedPreferences
   `pws_donation` / `pws_catalog_source` / `pws_database_open`, DB `pws.db` — `StorageNamesPinnedTest`.
+- ❌ **A new file or store** gets its row in "Files of the app" of `docs/data-security.md` first: whether another phone gets it is
+  decided there, and both backup rule XML files are that table. `BackupRulesTest`.
 - ❌ **Never rename, clear, delete or open a second DataStore on `pws-app-preferences`** (keys
   `purchase_full_access`, `purchase_subscription_until`). It is the paid status of existing RuStore
   users; `LegacyRuStoreEntitlementStore` is its only owner and writes are monotonic (grant/extend only).

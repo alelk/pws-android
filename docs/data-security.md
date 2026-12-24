@@ -67,9 +67,9 @@ in the copies are taken too, so the key of a copied passphrase is never replaced
 A database file that does not open is deleted only if its schema was never finished (`user_version = 0` with schema objects,
 `discardHalfCreatedDatabase`); any other file stays.
 
-The database and both passphrase files are excluded from Android backup and device transfer (`backup_rules.xml`,
-`data_extraction_rules.xml`): the Keystore key does not leave the device. User data travels as a YAML copy made by
-`PwsBackupAgent`, not encrypted by the app.
+The database and the passphrase files do not leave the device, because the Keystore key does not: see the table in
+[Files of the app](#files-of-the-app-backup-and-device-transfer). User data travels as a YAML copy made by `PwsBackupAgent`, not
+encrypted by the app.
 
 ### "Start afresh"
 
@@ -96,6 +96,61 @@ read whole is kept as `user_data_safety_copy.unreadable-<versionCode>.yaml` befo
 
 ---
 
+## Files of the app: backup and device transfer
+
+`res/xml/backup_rules.xml` (Android up to 11) and `res/xml/data_extraction_rules.xml` (Android 12+) exclude exactly the rows marked
+`excluded`; `BackupRulesTest` compares them with this table and fails on a storage name of the code that no row knows. A new file gets
+its row here first.
+
+The rule: what cannot be of use on another phone is excluded — what only a key of this phone opens, and what describes such a file. All
+that opens without a key is carried.
+
+**Carried**: `yes` — the system takes the file (a full backup, device-to-device transfer); `excluded` — a rule in the XML files;
+`with its directory` — lies inside an excluded directory; `never` — Android backs up neither the cache nor `no_backup`.
+**Domain** is the one of the XML rules: `database` is the `databases/` directory, `sharedpref` — `shared_prefs/`, `file` — `filesDir`.
+
+| Domain | Path | Whose, what it is | May it be deleted | Carried |
+|---|---|---|---|---|
+| database | `pws.db` `pws.db-journal` `pws.db-wal` `pws.db-shm` | the database, encrypted with the passphrase of this phone | no: the only copy of the user's data | excluded |
+| database | `pws.3.2.3.db` `pws.3.2.3.db-journal` `pws.3.2.3.db-wal` `pws.3.2.3.db-shm` | the database of 3.2.x that waits to be migrated, encrypted with the same passphrase | no: not migrated yet | excluded |
+| database | `pws.0.9.1.db` `pws.0.9.1.db-journal` `pws.0.9.1.db-wal` `pws.0.9.1.db-shm` `pws.1.1.0.db` `pws.1.1.0.db-journal` `pws.1.1.0.db-wal` `pws.1.1.0.db-shm` `pws.1.2.0.db` `pws.1.2.0.db-journal` `pws.1.2.0.db-wal` `pws.1.2.0.db-shm` `pws.1.8.0.db` `pws.1.8.0.db-journal` `pws.1.8.0.db-wal` `pws.1.8.0.db-shm` `pws.2.0.0.db` `pws.2.0.0.db-journal` `pws.2.0.0.db-wal` `pws.2.0.0.db-shm` `pws.2.3.0.db` `pws.2.3.0.db-journal` `pws.2.3.0.db-wal` `pws.2.3.0.db-shm` `pws.3.0.0.db` `pws.3.0.0.db-journal` `pws.3.0.0.db-wal` `pws.3.0.0.db-shm` | databases of older versions and of the RuStore fork that wait to be migrated, **plain SQLite** | no: not migrated yet | yes: they open without a key, and the new phone migrates them as this one would have |
+| database | `legacy-migrated` | migrated databases of older versions, and those given up after 5 attempts; the app never reads them | only by a decision of the owner (step 21) | excluded |
+| database | `unopened` | databases set aside by "Start afresh" and copies of the file of the passphrase; the app never reads them | only by a decision of the owner | excluded |
+| database | `unopened/moving` | a database while it is being set aside | no | with its directory |
+| database | `MetricsEvent.db` | RuStore SDK: its metrics | yes | yes |
+| sharedpref | `pws_db_security_v2.xml` `pws_db_security_v2.xml.bak` | the passphrase, encrypted with a Keystore key (`.bak`: Android keeps it while the file is being written) | no | excluded |
+| sharedpref | `pws_db_security.xml` `pws_db_security.xml.bak` | the passphrase of versions up to 3.2.x | no | excluded |
+| sharedpref | `SecureLocalUserId.xml` `SecureLocalUserId.xml.bak` | RuStore Pay SDK: a user id, encrypted with a Keystore key of its own | by the SDK | excluded |
+| sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; carried without the database, it would keep them from being installed | yes, with the database | excluded |
+| sharedpref | `pws_database_open.xml` | failed openings of the database in a row | yes | yes |
+| sharedpref | `pws_legacy_migration.xml` | attempts of the migration of older databases | yes | yes |
+| sharedpref | `pws_donation.xml` | when the user was asked for a donation | yes | yes |
+| sharedpref | `pws_telemetry.xml` | the user's answer about telemetry | no | yes |
+| sharedpref | `pws_catalog_source.xml` | which mirror of the book catalog answered | yes | yes |
+| sharedpref | `PublicCertificatePrefs.xml` `InstallIdentifierPrefs.xml` `metrics_sdk_sp.xml` | RuStore SDKs: certificates, an installation id, metrics | by the SDK | yes |
+| file | `user_data_safety_copy.yaml` `user_data_safety_copy.yaml.tmp` `user_data_safety_copy.unreadable-*.yaml` | the user's data next to the database, plain YAML | no | yes: of use on a new phone |
+| file | `pending_user_restore.yaml` `pending_user_restore.original.yaml` `pending_user_restore.original-next.yaml` `pending_user_restore.rest-next.yaml` `pending_user_restore.unreadable-*.yaml` `pending_user_restore.superseded-*.yaml` `pending_user_restore.*.tmp` `pending_user_restore.yaml.tmp` | the user's data that waits for its books, and `original`, plain YAML | no, see `PendingRestore` | yes: of use on a new phone |
+| file | `datastore/app-settings.preferences_pb` | the settings of the app | no | yes |
+| file | `datastore/pws-app-preferences.preferences_pb` | the purchases of the RuStore build | no | yes |
+| file | `profileInstalled` | AndroidX: the profile installer's mark | yes | yes |
+| cache | `pws_backup_export_*.tmp` | an export on its way to the file the user picked | yes | never |
+| cache | `books/*.tmp` | a book being downloaded | yes | never |
+| no_backup | `appmetrica` | AppMetrica SDK: its databases and crash files | by the SDK | never |
+
+About the exclusions:
+
+- A `path` is taken literally: there are no wildcards, so every name is written out. An excluded directory is skipped with all that is
+  in it. For a file in `database` Android adds `-journal` and `-wal` by itself, not `-shm`; the table names all of them. Seen in the
+  classes of the framework, `FullBackup.BackupScheme` and `BackupAgent` of Android 14 and 17 (the Robolectric `android-all` jars).
+- `legacy-migrated/` also holds plain SQLite files. They are excluded all the same: the app never reads them there, so on a new phone
+  they would only be dead weight. What did not match of a file given up on stays on the old phone alone.
+- The names of the SDK files are read from their classes (RuStore Pay 11.1.0, AppMetrica 8.5.1), not seen on a device.
+- The key/value cloud backup is not touched by these rules: it sends only the YAML that `PwsBackupAgent.onBackup` writes. The rules
+  are read by `onFullBackup` and by the restore of a full backup, and the agent overrides neither. Whether device-to-device transfer of
+  an app with a key/value agent runs `onFullBackup` is **not checked on a device**.
+
+---
+
 ## Legacy database files
 
 Older versions and the RuStore fork used other file names (`DATABASE_PREV_NAMES` in `migrateDataFromPrevDatabase.kt`): plain
@@ -106,4 +161,4 @@ or after 5 attempts.
 
 ---
 
-Last reviewed: 2026-12-24 (user data safety, stage 20.5)
+Last reviewed: 2026-12-24 (user data safety, stage 20.6)

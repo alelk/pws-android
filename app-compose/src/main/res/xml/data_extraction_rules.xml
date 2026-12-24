@@ -1,17 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The table of docs/data-security.md, "Files of the app"; BackupRulesTest keeps them equal. -->
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Encrypted with the passphrase of this phone, which stays here. -->
         <exclude domain="database" path="pws.db" />
-        <exclude domain="database" path="pws.db-shm" />
+        <exclude domain="database" path="pws.db-journal" />
         <exclude domain="database" path="pws.db-wal" />
+        <exclude domain="database" path="pws.db-shm" />
+        <exclude domain="database" path="pws.3.2.3.db" />
+        <exclude domain="database" path="pws.3.2.3.db-journal" />
+        <exclude domain="database" path="pws.3.2.3.db-wal" />
+        <exclude domain="database" path="pws.3.2.3.db-shm" />
+        <!-- What the app keeps and never reads: databases of older versions, databases set aside, copies of the file of the passphrase. -->
+        <exclude domain="database" path="legacy-migrated" />
+        <exclude domain="database" path="unopened" />
+        <!-- The passphrase of the database and what the RuStore SDK has encrypted: only the Keystore of this phone opens them. -->
         <exclude domain="sharedpref" path="pws_db_security_v2.xml" />
+        <exclude domain="sharedpref" path="pws_db_security_v2.xml.bak" />
         <exclude domain="sharedpref" path="pws_db_security.xml" />
+        <exclude domain="sharedpref" path="pws_db_security.xml.bak" />
+        <exclude domain="sharedpref" path="SecureLocalUserId.xml" />
+        <exclude domain="sharedpref" path="SecureLocalUserId.xml.bak" />
+        <!-- Tells what is in pws.db: without the database it would keep the preinstalled books from being installed. -->
+        <exclude domain="sharedpref" path="pws_seed_books.xml" />
+        <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
     </cloud-backup>
     <device-transfer>
+        <!-- Encrypted with the passphrase of this phone, which stays here. -->
         <exclude domain="database" path="pws.db" />
-        <exclude domain="database" path="pws.db-shm" />
+        <exclude domain="database" path="pws.db-journal" />
         <exclude domain="database" path="pws.db-wal" />
+        <exclude domain="database" path="pws.db-shm" />
+        <exclude domain="database" path="pws.3.2.3.db" />
+        <exclude domain="database" path="pws.3.2.3.db-journal" />
+        <exclude domain="database" path="pws.3.2.3.db-wal" />
+        <exclude domain="database" path="pws.3.2.3.db-shm" />
+        <!-- What the app keeps and never reads: databases of older versions, databases set aside, copies of the file of the passphrase. -->
+        <exclude domain="database" path="legacy-migrated" />
+        <exclude domain="database" path="unopened" />
+        <!-- The passphrase of the database and what the RuStore SDK has encrypted: only the Keystore of this phone opens them. -->
         <exclude domain="sharedpref" path="pws_db_security_v2.xml" />
+        <exclude domain="sharedpref" path="pws_db_security_v2.xml.bak" />
         <exclude domain="sharedpref" path="pws_db_security.xml" />
+        <exclude domain="sharedpref" path="pws_db_security.xml.bak" />
+        <exclude domain="sharedpref" path="SecureLocalUserId.xml" />
+        <exclude domain="sharedpref" path="SecureLocalUserId.xml.bak" />
+        <!-- Tells what is in pws.db: without the database it would keep the preinstalled books from being installed. -->
+        <exclude domain="sharedpref" path="pws_seed_books.xml" />
+        <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
     </device-transfer>
 </data-extraction-rules>

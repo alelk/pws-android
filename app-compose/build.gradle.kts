@@ -282,8 +282,13 @@ androidComponents {
   }
 }
 
-// AgentsFactsTest reads these files: without declaring them, a change of a document alone leaves the unit tests up to date.
+// AgentsFactsTest and BackupRulesTest read these files: without declaring them, a change of one alone leaves the unit tests up to date.
 tasks.withType<Test>().configureEach {
+  inputs.files(
+    rootProject.file("docs/data-security.md"),
+    file("src/main/res/xml/backup_rules.xml"),
+    file("src/main/res/xml/data_extraction_rules.xml"),
+  ).withPropertyName("backupRules").withPathSensitivity(PathSensitivity.RELATIVE)
   inputs.files(
     rootProject.file("AGENTS.md"),
     rootProject.file("CLAUDE.md"),
