@@ -28,6 +28,7 @@ import timber.log.Timber
  * (`{bookId}-{variant}-{version}.book.yaml.gz.enc`). A bundle is imported once and remembered in
  * [android.content.SharedPreferences]; it is therefore not re-imported on every launch, yet an APK
  * update that ships a **newer** bundle (new version → new file name) is picked up automatically.
+ * A database without a single built-in is a new one, and everything is imported into it again ([seededHere]).
  * The importer itself preserves user edits and skips non-newer songs, so re-import is safe.
  */
 class SeedBooksFromAssetsUseCase(
@@ -65,7 +66,8 @@ class SeedBooksFromAssetsUseCase(
     }
 
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    val seeded = prefs.getStringSet(KEY_SEEDED, emptySet()).orEmpty().toMutableSet()
+    val marks = prefs.getStringSet(KEY_SEEDED, emptySet()).orEmpty()
+    val seeded = seededHere(marks, installedBooks.existsBySource(BookInstallSource.ASSET)).toMutableSet()
     val key = BundleCrypto.keyFromHex(keyProvider.keyHex())
 
     for (name in names) {
@@ -101,3 +103,9 @@ class SeedBooksFromAssetsUseCase(
     private const val KEY_SEEDED = "seeded_asset_names"
   }
 }
+
+/**
+ * The marks of [SeedBooksFromAssetsUseCase] that hold for the present database. They live outside `pws.db` and outlive it ("start
+ * afresh", a deleted file); a built-in cannot be uninstalled, so marks without a single built-in are about another database.
+ */
+internal fun seededHere(marks: Set<String>, hasBuiltIn: Boolean): Set<String> = if (hasBuiltIn) marks else emptySet()

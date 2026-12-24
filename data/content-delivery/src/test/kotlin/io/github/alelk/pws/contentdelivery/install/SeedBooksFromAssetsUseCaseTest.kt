@@ -116,6 +116,21 @@ class SeedBooksFromAssetsUseCaseTest :
       }
     }
 
+    feature("a new database next to the old marks") {
+      scenario("gets its built-in books again") {
+        val name = "Book-1-debug-1.0.book.yaml.gz.enc"
+        val book = BookId.parse("Book-1")
+        withDb { old -> seeder(old).seedBundles(listOf(name)) { bundleBytes(book) } }
+        withDb { db ->
+          val context = ApplicationProvider.getApplicationContext<Context>()
+          val useCase = SeedBooksFromAssetsUseCase(context, installedBookRepository(db), bookImporter(db), { "00".repeat(32) })
+
+          useCase.seedBundles(listOf(name)) { bundleBytes(book) } shouldBe true
+          db.installedBookDao().getByBookId(book).shouldNotBeNull().source shouldBe BookInstallSource.ASSET
+        }
+      }
+    }
+
     feature("clean variant") {
       scenario("returns false when there are no seed assets and no built-in books") {
         withDb { db ->

@@ -21,7 +21,7 @@
         <exclude domain="sharedpref" path="pws_db_security.xml.bak" />
         <exclude domain="sharedpref" path="SecureLocalUserId.xml" />
         <exclude domain="sharedpref" path="SecureLocalUserId.xml.bak" />
-        <!-- Tells what is in pws.db: without the database it would keep the preinstalled books from being installed. -->
+        <!-- Tells what is in pws.db, so it goes where the database goes. -->
         <exclude domain="sharedpref" path="pws_seed_books.xml" />
         <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
     </cloud-backup>
@@ -45,7 +45,7 @@
         <exclude domain="sharedpref" path="pws_db_security.xml.bak" />
         <exclude domain="sharedpref" path="SecureLocalUserId.xml" />
         <exclude domain="sharedpref" path="SecureLocalUserId.xml.bak" />
-        <!-- Tells what is in pws.db: without the database it would keep the preinstalled books from being installed. -->
+        <!-- Tells what is in pws.db, so it goes where the database goes. -->
         <exclude domain="sharedpref" path="pws_seed_books.xml" />
         <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
     </device-transfer>

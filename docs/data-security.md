@@ -121,7 +121,7 @@ that opens without a key is carried.
 | sharedpref | `pws_db_security_v2.xml` `pws_db_security_v2.xml.bak` | the passphrase, encrypted with a Keystore key (`.bak`: Android keeps it while the file is being written) | no | excluded |
 | sharedpref | `pws_db_security.xml` `pws_db_security.xml.bak` | the passphrase of versions up to 3.2.x | no | excluded |
 | sharedpref | `SecureLocalUserId.xml` `SecureLocalUserId.xml.bak` | RuStore Pay SDK: a user id, encrypted with a Keystore key of its own | by the SDK | excluded |
-| sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; carried without the database, it would keep them from being installed | yes, with the database | excluded |
+| sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; a database without a single one is seeded again whatever it says | yes, with the database | excluded |
 | sharedpref | `pws_database_open.xml` | failed openings of the database in a row | yes | yes |
 | sharedpref | `pws_legacy_migration.xml` | attempts of the migration of older databases | yes | yes |
 | sharedpref | `pws_donation.xml` | when the user was asked for a donation | yes | yes |
