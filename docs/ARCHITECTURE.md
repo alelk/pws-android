@@ -44,7 +44,8 @@ Single owner of:
 - **Preferences** via Jetpack DataStore (`ThemePreferences`)
 - **External-action implementations** (`platform/`: anything that needs `Context`, `Intent`, Android APIs)
 - **Backup/restore**: `BackupManager` (pws-core export / restore use cases), `PwsBackupAgent` (Android Backup), `PendingRestore` (applies
-  the copy from the old phone and a manual import book by book; every exported copy is the database plus what still waits there); the YAML format is `BackupService` of `:portable-data`
+  the copy from the old phone and a manual import book by book; every exported copy is the database plus what still waits there), `SafetyCopy`
+  (the same YAML kept next to the database, written after the user leaves the app); the YAML format is `BackupService` of `:portable-data`
 - **Flavor-specific code** (donation flows, store-specific bits)
 
 ### 2. Persistence layer — `:data:db-android`
@@ -69,7 +70,7 @@ bundles (see [`data-security.md`](data-security.md)).
 `DatabaseStartup` runs in the application scope, so a recreated activity does not cut it short. "Try again" is the same function.
 
 1. No database file, but a safety copy → the copy goes to `PendingRestore`. Before the opening, which creates the file. If it cannot be
-   handed over, the database is not opened. (The copy itself does not exist yet: step 20.4 of plan 2026-12-23.)
+   handed over, the database is not opened.
 2. `PwsDatabaseProvider.open` and one query.
 3. `PendingRestore.prepare()`, the flavor's tasks, the migration of older databases.
 4. `LegacyMigrationGate` opens — even if 3 has failed — and the state becomes `Ready`.

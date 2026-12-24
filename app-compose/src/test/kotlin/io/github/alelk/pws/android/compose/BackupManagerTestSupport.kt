@@ -45,7 +45,7 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
       settings,
       tx,
     ),
-    withPending = { exportOwn -> exportOwn() },
+    withPending = { _, exportOwn -> exportOwn() },
   )
 }
 

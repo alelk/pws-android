@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTime::class)
+@file:OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
 
 package io.github.alelk.pws.android.compose
 
@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import io.github.alelk.pws.android.compose.architecture.scanFiles
 import io.github.alelk.pws.android.compose.di.databaseModule
 import io.github.alelk.pws.android.compose.di.startupModule
+import io.github.alelk.pws.database.DatabaseOpening
 import io.github.alelk.pws.domain.book.command.CreateBookCommand
 import io.github.alelk.pws.domain.book.repository.BookReadRepository
 import io.github.alelk.pws.domain.booklibrary.model.BookInstallSource
@@ -47,8 +48,16 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -135,6 +144,50 @@ class BackupWiringTest :
       text() shouldBe "from the file"
     }
 
+    test("the file of the database is deleted: the data comes back from the safety copy through the pending restore") {
+      val dir = tempdir()
+      val before = InstalledApp(dir).also { phones += it }
+      before.install(BOOK_1)
+      before.install(BOOK_2)
+      before.pending.import(OLD_PHONE.toText())
+      val had = before.manager.exportDatabase("t").records()
+      withClue("the state under test: all of the data is in the database") {
+        had shouldContainAll OLD_PHONE.records().filterNot { it.startsWith("priority") }
+        before.pendingFile.exists() shouldBe false
+      }
+      runTest {
+        val leaving = before.safetyCopy(this)
+        leaving.first.onLeave()
+        runCurrent()
+        leaving.second.cancel()
+      }
+
+      // The database is gone, the folder of the app is not.
+      before.close() // or databaseModule hands the old graph's instances over to the new one
+      val after = InstalledApp(dir).also { phones += it }
+      after.manager.exportDatabase("t").favorites shouldBe emptyList()
+      runTest {
+        val copy = after.safetyCopy(this)
+        val startup = after.startup(this, databaseExists = false, copy.first)
+        startup.first.start()
+        runCurrent()
+        startup.first.state.value shouldBe DatabaseState.Ready
+        copy.second.cancel()
+      }
+      after.install(BOOK_1)
+      after.install(BOOK_2)
+      after.pending.apply()
+
+      after.manager.exportDatabase("t").records() shouldBe had
+    }
+
+    test("before the database is ready a leaving writes nothing: the app's own graph") {
+      val dir = tempdir()
+      val phone = InstalledApp(dir).also { phones += it }
+      phone.koinSafetyCopy.onLeave()
+      dir.listFiles().orEmpty().map { it.name } shouldBe emptyList()
+    }
+
     test("only PendingRestore asks for the database alone: every copy that leaves the phone has the rest in it") {
       val callers = scanFiles("app-compose/src/main").filter { "exportDatabase(" in it.code }.map { it.relativePath.substringAfterLast('/') }
       callers.sorted() shouldBe listOf("BackupManager.kt", "PendingRestore.kt")
@@ -181,6 +234,47 @@ private class InstalledApp(private val dir: File) {
   }.koin
 
   val pendingFile = File(dir, "pending_user_restore.yaml")
+
+  /** [SafetyCopy] as `startupModule` makes it: it asks the module's [DatabaseStartup], which has not been started here. */
+  val koinSafetyCopy: SafetyCopy get() = koin.get()
+
+  /** The same over a database that is ready, on the test's clock; the job ends it. */
+  fun safetyCopy(test: TestScope): Pair<SafetyCopy, Job> {
+    val job = SupervisorJob()
+    val copy = SafetyCopy(
+      dir = dir,
+      versionCode = VERSION,
+      scope = CoroutineScope(job + StandardTestDispatcher(test.testScheduler)),
+      isReady = { true },
+      export = { onIncomplete -> manager.exportBackup("safety-copy", onIncomplete) },
+      telemetry = NoOpTelemetry,
+    )
+    return copy to job
+  }
+
+  /** The real startup; only the opening of the database is not there to run. */
+  fun startup(test: TestScope, databaseExists: Boolean, copy: SafetyCopy): Pair<DatabaseStartup, Job> {
+    val job = SupervisorJob()
+    val startup = DatabaseStartup(
+      scope = CoroutineScope(job + StandardTestDispatcher(test.testScheduler)),
+      operations = DatabaseStartup.Operations(
+        databaseExists = { databaseExists },
+        safetyCopy = { copy.restorable() },
+        restoreLater = { pending.add(it, newWins = true) },
+        open = { DatabaseOpening.Ready("database") },
+        preparePendingRestore = { pending.prepare() },
+        flavorTasks = {},
+        migrateLegacyDatabases = { emptyList() },
+      ),
+      migrationDone = CompletableDeferred(),
+      failedLaunches = object : FailedLaunches {
+        override fun add() = 1
+        override fun reset() = Unit
+      },
+      telemetry = NoOpTelemetry,
+    )
+    return startup to job
+  }
   val manager: BackupManager get() = koin.get()
   val pending: PendingRestore get() = koin.get()
 

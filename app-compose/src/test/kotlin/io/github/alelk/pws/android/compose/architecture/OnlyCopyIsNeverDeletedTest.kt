@@ -124,6 +124,11 @@ private val KNOWN: List<Place> = listOf(
   Place("PendingRestoreFiles.kt", "temporary.delete()", "a temporary file"),
   Place("PendingRestoreFiles.kt", "rename(from, to)", "move(): refuses when there is something at the target"),
   Place("PendingRestoreFiles.kt", "if (!from.renameTo(to)) throw IOException(\"\${from.name} cannot be renamed to \${to.name}\")", ATOMIC),
+  Place(
+    "SafetyCopy.kt",
+    "private val write: (File, ByteArray) -> Unit = ::writeDurably,",
+    "a new copy of what the database holds; never an empty or partial one over records, an unreadable one is kept aside first",
+  ),
   Place("BackupFileActions.kt", "withContext(ioDispatcher) { File(cacheDir, tempName).writeText(text) }", "a temporary file of the export"),
   Place("BackupFileActions.kt", "output.use { out -> file.inputStream().use { it.copyTo(out) } }", "to the file the user has chosen for the export"),
   Place("BackupFileActions.kt", "file.delete()", "a temporary file of the export"),

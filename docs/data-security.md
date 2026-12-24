@@ -69,6 +69,14 @@ The database and both passphrase files are excluded from Android backup and devi
 `data_extraction_rules.xml`): the Keystore key does not leave the device. User data travels as a YAML copy made by
 `PwsBackupAgent`, not encrypted by the app.
 
+### Safety copy of the user's data
+
+`filesDir/user_data_safety_copy.yaml` (`SafetyCopy.kt`): the same YAML as every other copy — the database plus what still waits in the
+pending restore — **not encrypted by the app**, readable only by the app itself (and by whoever has root or a debuggable build). It is written
+after the user leaves the app and is read at a startup that finds no `pws.db`. The app does not send it anywhere; it is not part of the
+key/value cloud backup, and the system's device-to-device transfer takes it to a new phone (no rule excludes it). A copy that cannot be
+read whole is kept as `user_data_safety_copy.unreadable-<versionCode>.yaml` before a new one takes its place.
+
 ---
 
 ## Legacy database files
@@ -81,4 +89,4 @@ or after 5 attempts.
 
 ---
 
-Last reviewed: 2026-12-23 (user data safety, stage 20.3)
+Last reviewed: 2026-12-24 (user data safety, stage 20.4)

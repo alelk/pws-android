@@ -110,6 +110,31 @@ class ExportWithPendingTest :
       }
     }
 
+    test("the caller is told when something that waits is not in the copy, and only then") {
+      suspend fun isIncomplete(phone: Phone): Boolean {
+        var told = false
+        phone.app().exportWithPending({ told = true }) { phone.own }
+        return told
+      }
+      fun phone() = Phone(tempdir(), setOf(BOOK_1))
+
+      val nothingWaits = phone()
+      val settled = phone().apply {
+        accept(OLD_PHONE)
+        launchApp()
+      }
+      val notAppliedYet = phone().apply { accept(OLD_PHONE) }
+      val badRecord = phone().apply { accept(OLD_PHONE).also { pending.writeText(OLD_PHONE.toTextWithBadRecord()) } }
+      val unreadable = phone().apply { accept(OLD_PHONE).also { pending.writeText("just a text") } }
+      val notSeenByPrepare = phone().apply { leaveFileOf381(OLD_PHONE) }
+      val notSeenButNothingInstalledBelongs = Phone(tempdir()).apply { leaveFileOf381(REST_OF_BOOK_2) }
+
+      assertSoftly {
+        listOf(nothingWaits, settled, notAppliedYet, notSeenButNothingInstalledBelongs).map { isIncomplete(it) } shouldBe List(4) { false }
+        listOf(badRecord, unreadable, notSeenByPrepare).map { isIncomplete(it) } shouldBe List(3) { true }
+      }
+    }
+
     test("pair: a database that cannot be read is an error, not a copy with the rest alone") {
       val phone = Phone(tempdir(), setOf(BOOK_1))
       phone.accept(OLD_PHONE)

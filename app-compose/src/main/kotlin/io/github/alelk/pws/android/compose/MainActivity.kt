@@ -55,6 +55,12 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /** The user leaves the app: the safety copy of the data is brought up to date in the background. */
+  override fun onStop() {
+    super.onStop()
+    get<SafetyCopy>().onLeave()
+  }
+
   /**
    * The app itself. Everything that needs the database is made here, so not before it is open. The file pickers too: a result that comes
    * to a recreated activity earlier waits in its `ActivityResultRegistry` until they are registered, and by then the legacy migration

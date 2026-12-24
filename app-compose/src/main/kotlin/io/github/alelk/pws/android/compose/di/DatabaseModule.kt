@@ -26,5 +26,5 @@ internal val databaseModule = module {
   single { ExportBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get<Clock>()) }
   single { RestoreBackupUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
   // PendingRestore (startupModule) exports the database through BackupManager: `get()` inside the lambda breaks the circle.
-  single { BackupManager(get(), get()) { exportOwn -> get<PendingRestore>().exportWithPending(exportOwn) } }
+  single { BackupManager(get(), get()) { onIncomplete, exportOwn -> get<PendingRestore>().exportWithPending(onIncomplete, exportOwn) } }
 }

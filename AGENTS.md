@@ -123,6 +123,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
   ├ BackupManager.kt             export (database + what waits for its books) / restore of user data (pws-core use cases)
   ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready), on restore only stores it
+  ├ SafetyCopy.kt                 filesDir/user_data_safety_copy.yaml: the data next to the database, written after leaving the app
   ├ PendingRestore.kt            copy from the old phone, manual import: applied book by book (files: see its KDoc)
   ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper

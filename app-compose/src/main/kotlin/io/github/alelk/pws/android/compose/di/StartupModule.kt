@@ -3,9 +3,12 @@ package io.github.alelk.pws.android.compose.di
 import android.content.Context
 import io.github.alelk.pws.android.compose.AndroidAppStartupTasks
 import io.github.alelk.pws.android.compose.BackupManager
+import io.github.alelk.pws.android.compose.BuildConfig
 import io.github.alelk.pws.android.compose.DatabaseStartup
+import io.github.alelk.pws.android.compose.DatabaseState
 import io.github.alelk.pws.android.compose.LegacyMigrationGate
 import io.github.alelk.pws.android.compose.PendingRestore
+import io.github.alelk.pws.android.compose.SafetyCopy
 import io.github.alelk.pws.android.compose.SharedPrefsFailedLaunches
 import io.github.alelk.pws.android.compose.flavor.flavorStartupTasks
 import io.github.alelk.pws.android.compose.pendingRestore
@@ -47,6 +50,17 @@ internal fun startupModule(applicationScope: CoroutineScope) = module {
       backupManager = { get<BackupManager>() },
     )
   }
+  // Made at the first leaving of the app or for a startup without a database. `export` waits for Ready: nothing here opens the database.
+  single {
+    SafetyCopy(
+      dir = androidContext().filesDir,
+      versionCode = BuildConfig.VERSION_CODE,
+      scope = applicationScope,
+      isReady = { get<DatabaseStartup>().state.value == DatabaseState.Ready },
+      export = { onIncomplete -> get<BackupManager>().exportBackup("safety-copy", onIncomplete) },
+      telemetry = get<Telemetry>(),
+    )
+  }
   // The platform half of pws-core's AppStartupModel (featuresModule): seeding and the post-install
   // migration retry / backup restore, both behind the gate above.
   single<AppStartupTasks> {
@@ -63,7 +77,7 @@ internal fun startupModule(applicationScope: CoroutineScope) = module {
 /** Every `get()` stays inside its lambda: nothing here is made before its step. */
 private fun Scope.databaseStartupOperations() = DatabaseStartup.Operations(
   databaseExists = { PwsDatabaseProvider.databaseExists(androidContext()) },
-  safetyCopy = { null },
+  safetyCopy = { get<SafetyCopy>().restorable() },
   restoreLater = { copy -> get<PendingRestore>().add(copy, newWins = true) },
   open = { PwsDatabaseProvider.open(androidContext()) },
   preparePendingRestore = { get<PendingRestore>().prepare() },

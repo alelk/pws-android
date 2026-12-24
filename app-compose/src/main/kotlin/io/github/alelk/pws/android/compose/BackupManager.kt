@@ -12,18 +12,19 @@ import io.github.alelk.pws.portable.model.Backup
  * has written nothing (the restore is one transaction).
  *
  * @param withPending adds the records that wait for their books to the export it is given ([PendingRestore.exportWithPending])
+ * and calls `onIncomplete` when it could not add all of them
  */
 class BackupManager(
   private val export: ExportBackupUseCase,
   private val restore: RestoreBackupUseCase,
-  private val withPending: suspend (exportOwn: suspend () -> Backup) -> Backup,
+  private val withPending: suspend (onIncomplete: () -> Unit, exportOwn: suspend () -> Backup) -> Backup,
 ) {
 
   /**
-   * The one export of every copy that leaves the database, by hand or to the cloud: the database and what waits for its books.
-   * Not for [PendingRestore] itself, which would find its own file in it.
+   * The one export of every copy that leaves the database, by hand, to the cloud or next to the database ([SafetyCopy]): the database
+   * and what waits for its books. Not for [PendingRestore] itself, which would find its own file in it.
    */
-  suspend fun exportBackup(source: String): Backup = withPending { exportDatabase(source) }
+  suspend fun exportBackup(source: String, onIncomplete: () -> Unit = {}): Backup = withPending(onIncomplete) { exportDatabase(source) }
 
   /** The database alone. */
   suspend fun exportDatabase(source: String): Backup = export(source)

@@ -102,6 +102,10 @@ RuStore (plan 2026-09-29):
 Non-fatal: `pending_restore_failed` (`stage`), `pending_restore_refused` (`stage` — раздел), `pending_restore_unreadable`,
 `backup_import_failed`, `backup_export_failed`, `backup_export_without_pending` (копия сделана из одной базы: отложенный файл не прочитался).
 
+Страховочная копия (step 20.4), non-fatal: `safety_copy_failed` (не сделана выгрузка или не записался файл; прежний файл цел),
+`safety_copy_not_replaced` (в выгрузке есть не всё, что ждёт сборников: прежний файл оставлен), `safety_copy_unreadable` (файл
+копии не разобрался или часть записей пропущена).
+
 База не открылась (plan 2026-12-23, step 20.3) — событие `database_open`, только при отказе, по одному на попытку:
 
 - `result`: `failed`;

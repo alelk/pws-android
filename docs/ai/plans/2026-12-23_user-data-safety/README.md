@@ -226,7 +226,7 @@ related: [ findings.md, ../../../../../pws-core/docs/ai/plans/2026-12-22_domain-
 | 20.1 | Замки L6–L9 и швы для JVM | android | opus | done |
 | 20.2 | Исходы ключа | android | opus | done |
 | 20.3 | Одна дверь: `DatabaseOpener` и порядок запуска | android | opus | done |
-| 20.4 | Страховочная копия (★ В2) | android | sonnet | todo |
+| 20.4 | Страховочная копия (★ В2) | android | sonnet | done |
 | 20.5 | Экран «Не удалось открыть данные» (★ В3) | android | sonnet | todo |
 | 20.6 | Таблица файлов приложения и правила переноса | android | sonnet | todo |
 | **21** | **[Миграция базы старых версий](step-21-legacy-migration.md)** | | | |

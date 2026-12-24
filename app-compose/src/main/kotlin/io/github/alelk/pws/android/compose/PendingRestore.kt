@@ -165,12 +165,16 @@ internal class PendingRestore(
 
   /**
    * Everything the user has: [exportOwn], the database alone, and what waits for its books; where they disagree, the database is right
-   * (DS9). A pending file that cannot be read costs only itself: the error is recorded, the copy is the database.
+   * (DS9). A pending file that cannot be read costs only itself: the error is recorded, the copy is the database. [onIncomplete] is
+   * called when something of the pending file is not in the result, for whatever reason.
    */
-  suspend fun exportWithPending(exportOwn: suspend () -> Backup): Backup = oneAtATime {
+  suspend fun exportWithPending(onIncomplete: () -> Unit = {}, exportOwn: suspend () -> Backup): Backup = oneAtATime {
     val own = exportOwn()
-    catchingFailure { notApplied()?.let { own.mergedWith(it) } ?: own }
-      .onFailure { telemetry.recordError(it, "backup_export_without_pending") }
+    catchingFailure { notApplied(onIncomplete)?.let { own.mergedWith(it) } ?: own }
+      .onFailure {
+        onIncomplete()
+        telemetry.recordError(it, "backup_export_without_pending")
+      }
       .getOrDefault(own)
   }
 
@@ -180,11 +184,13 @@ internal class PendingRestore(
    * a pass that was cut off (the staged rest is there). The file itself is left alone, the next launch settles it. A pass cut off
    * with no rest to stage cannot be told from one that has not begun; the next launch brings its records back to the phone anyway.
    */
-  private suspend fun notApplied(): Backup? {
+  private suspend fun notApplied(onLeftOut: () -> Unit): Backup? {
     if (!files.pending.exists()) return null
-    val waiting = read.parse(files.pending.readText()).backup
+    val reading = read.parse(files.pending.readText())
     val isSettled = files.original.exists() && !files.nextRest.exists()
-    return if (isSettled) waiting else waiting.split(installedBooks()).rest
+    val split = if (isSettled) null else reading.backup.split(installedBooks())
+    if (reading.unread > 0 || split?.part != null) onLeftOut()
+    return if (split == null) reading.backup else split.rest
   }
 
   /** After this a pending file, if there is one, is ours: with `original` next to it, and only what is not applied yet. */

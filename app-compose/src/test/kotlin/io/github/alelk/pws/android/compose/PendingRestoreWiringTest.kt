@@ -14,6 +14,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +94,15 @@ class PendingRestoreWiringTest :
       }
     }
 
+    // The activity does not run on a plain JVM; what a leaving does is SafetyCopyTest.
+    test("the safety copy is brought up to date when the user leaves the app, and nowhere else") {
+      val callers = scanFiles("app-compose/src/main").filter { "get<SafetyCopy>().onLeave()" in it.code }
+      callers.map { it.relativePath.substringAfterLast('/') } shouldBe listOf("MainActivity.kt")
+      val onStop = callers.single().code.substringAfter("override fun onStop() {").substringBefore("\n  }")
+      onStop shouldContain "super.onStop()"
+      onStop shouldContain "get<SafetyCopy>().onLeave()"
+    }
+
     // The order itself is DatabaseStartupTest; that the real operations stand at its steps can only be read from the source.
     test("the application runs DatabaseStartup, and each of its steps is the real one") {
       fun code(file: String) = scanFiles("app-compose/src/main").single { it.relativePath.endsWith("/$file") }.code
@@ -104,7 +114,10 @@ class PendingRestoreWiringTest :
         val module = code("di/StartupModule.kt")
         listOf(
           "databaseExists = { PwsDatabaseProvider.databaseExists(androidContext()) }",
+          "safetyCopy = { get<SafetyCopy>().restorable() }",
           "restoreLater = { copy -> get<PendingRestore>().add(copy, newWins = true) }",
+          "isReady = { get<DatabaseStartup>().state.value == DatabaseState.Ready }",
+          "export = { onIncomplete -> get<BackupManager>().exportBackup(\"safety-copy\", onIncomplete) }",
           "open = { PwsDatabaseProvider.open(androidContext()) }",
           "preparePendingRestore = { get<PendingRestore>().prepare() }",
           "flavorTasks = { flavorStartupTasks(getKoin()) }",

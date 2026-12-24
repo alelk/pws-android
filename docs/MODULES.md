@@ -61,6 +61,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   BackupManager.kt                 export / restore of user data
   PwsBackupAgent.kt                Android Backup agent
   PendingRestore.kt                applies the copy from the old phone and a manual import book by book
+  SafetyCopy.kt                    copy of the user's data next to the database, for when its file is lost
   telemetry/                       AppMetrica adapter, consent
   CatchingFailure.kt               the module's one catching helper (cancellation rethrown first)
   donation/                        donation prompt state
