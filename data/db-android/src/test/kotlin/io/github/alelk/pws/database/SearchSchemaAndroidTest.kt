@@ -11,7 +11,8 @@ import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
 import io.github.alelk.pws.database.book.bookEntity
 import io.github.alelk.pws.database.bookstatistic.BookStatisticEntity
 import io.github.alelk.pws.database.search.SongSearchSchema
-import io.github.alelk.pws.database.search.buildFtsPrefixQuery
+import io.github.alelk.pws.database.search.buildFtsCandidateQueries
+import io.github.alelk.pws.database.search.ftsQueryTokens
 import io.github.alelk.pws.database.song.SongEntity
 import io.github.alelk.pws.database.song.songEntity
 import io.github.alelk.pws.database.song_number.SongNumberEntity
@@ -70,7 +71,7 @@ class SearchSchemaAndroidTest :
 
     suspend fun PwsDatabase.indexed(text: String): List<Long> = useReaderConnection { c ->
       c.usePrepared("SELECT docid FROM songs_fts WHERE songs_fts MATCH ? ORDER BY docid") { st ->
-        st.bindText(1, buildFtsPrefixQuery(text))
+        st.bindText(1, allWords(text))
         buildList { while (st.step()) add(st.getLong(0)) }
       }
     }
@@ -122,8 +123,8 @@ class SearchSchemaAndroidTest :
         )
 
         // folded search through the repository-side DAO
-        db.songDao().findBySongText(buildFtsPrefixQuery("ганок едини"), 10).map { it.songId } shouldBe listOf(SongId(1))
-        db.songDao().findBySongText(buildFtsPrefixQuery("пять"), 10).map { it.songId } shouldBe listOf(SongId(2))
+        db.songDao().findCandidates(allWords("ганок едини"), null, 10) shouldBe listOf(SongId(1))
+        db.songDao().findCandidates(allWords("пять"), null, 10) shouldBe listOf(SongId(2))
 
         // every write path keeps the index consistent
         db.songDao().update(song(2, "П'ять хлібів", "дві рибини"))
@@ -176,3 +177,6 @@ class SearchSchemaAndroidTest :
       }
     }
   })
+
+/** The most general question of the search: every word of [text], anywhere in the song. */
+private fun allWords(text: String): String = buildFtsCandidateQueries(ftsQueryTokens(text)).last().match
