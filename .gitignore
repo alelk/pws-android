@@ -54,3 +54,6 @@ yarn-debug.log*
 # Junie
 .junie/skills
 .junie/mcp
+
+# Logs of tools/sandbox-gate.*
+/.gate/

@@ -1,0 +1,6 @@
+# Test classes that cannot run in the agent sandbox (linux-arm64): Robolectric needs android-all and a native SQLite for x86_64.
+# tools/sandbox-gate.py accepts a failure only from this list. They are "not run" there, never "green": CI and a Mac run them.
+# <module>: <class>, <class> (any flavor)
+:app-compose: AppModulesTest, BackupFileActionsTest, BackupGoldenTest, BackupManagerTest, DataStoreUserPreferencesRepositoryTest, ExternalActionsTest, PendingRestoreAfterInstallTest
+:data:content-delivery: BookCatalogRepositoryImplTest, BookImporterImplTest, BookLibraryGoldenTest, InstallBookUseCaseImplTest, MultiSourceBookCatalogRepositoryTest, SeedBooksFromAssetsUseCaseTest, UninstallBookUseCaseImplTest, CancellationInsideInstallTest
+:data:db-android: CurrentDatabaseTest, DiscardHalfCreatedDatabaseTest, KeyManagerTest, MigrateDataFromPrevDatabaseTest, MigrateLegacyDatabaseFileTest, PwsDb1xDataProviderTest, PwsDb2xDataProviderTest, SearchSchemaAndroidTest, SelfHealingOpenHelperTest, NestedTransactionCompatModeTest, DamagedLegacyDatabaseTest, LegacyMigrationSnapshotTest
