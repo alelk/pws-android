@@ -1,5 +1,5 @@
 ---
-status: todo
+status: stable
 owner: Alex
 updated: 2026-12-23
 related: [ README.md, findings.md, step-17-urgent-fix.md ]

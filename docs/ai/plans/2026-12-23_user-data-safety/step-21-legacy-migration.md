@@ -1,5 +1,5 @@
 ---
-status: todo
+status: stable
 owner: Alex
 updated: 2026-12-23
 related: [ README.md, findings.md, step-19-backup.md, step-20-key-and-opening.md ]
