@@ -94,6 +94,8 @@ class SearchSchemaAndroidTest :
         db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_fts'") shouldBe listOf(SongSearchSchema.createFts)
         db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_search_v'") shouldBe
           listOf(SongSearchSchema.createView)
+        db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_fts_words'") shouldBe
+          listOf(SongSearchSchema.createWords)
         db.strings(
           "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'songs'",
         ) shouldContainExactlyInAnyOrder
@@ -149,6 +151,8 @@ class SearchSchemaAndroidTest :
         ) shouldContainExactlyInAnyOrder
           SongSearchSchema.triggers.keys
         again.indexed("ижачок") shouldBe listOf(3L)
+        // the dictionary of the index that misprints are corrected with
+        again.songDao().getIndexWords(from = "и", to = "и\uffff").map { it.term } shouldBe listOf("ижачок")
         again.integrityCheck()
       } finally {
         again.close()

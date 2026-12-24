@@ -90,7 +90,9 @@ RuStore (plan 2026-09-29):
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
   `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_records_skipped` (в старой базе есть записи, которые не прочитались: `source` — имя файла, `kind` — вид записей, `items_skipped` — сколько; остальные перенесены), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
-  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым).
+  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым),
+  `search_words_unavailable` (не читается словарь поиска `songs_fts_words`: поиск работает, но опечатки не исправляет; не чаще раза за
+  процесс, текста запроса нет).
 
 Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
 
