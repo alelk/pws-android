@@ -13,9 +13,10 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldBeSorted
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.CompletableDeferred
+import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -55,7 +56,7 @@ class PendingRestoreWiringTest :
             single<InstalledBookObserveRepository> { openDatabase("installed books") }
             single<BackupManager> { openDatabase("backup manager") }
           },
-          startupModule(CompletableDeferred()),
+          startupModule(CoroutineScope(Dispatchers.Unconfined)),
         )
       }.koin
     }
@@ -83,18 +84,33 @@ class PendingRestoreWiringTest :
       }
     }
 
-    // The application itself does not run on a plain JVM, so this one reads its source.
-    test("the application prepares the pending copy first, then migrates the old database, then opens the gate") {
-      val app = scanFiles("app-compose/src/main").single { it.relativePath.endsWith("/PwsComposeApplication.kt") }.code
-      val order = listOf(
-        "applicationScope.launch {",
-        "get<PendingRestore>().prepare()",
-        "flavorStartupTasks(GlobalContext.get())",
-        "PwsDatabaseProvider.runLegacyMigration(",
-        "} finally {",
-        "legacyMigrationDone.complete(Unit)",
-      )
-      order.forEach { step -> withClue(step) { app.split(step).size - 1 shouldBe 1 } }
-      order.map { app.indexOf(it) }.shouldBeSorted()
+    test("add asks nothing of a database that is not open") {
+      val graph = Graph(tempdir())
+      graph.koin.get<PendingRestore>().add(OLD_PHONE, newWins = true)
+      assertSoftly {
+        graph.opened.shouldBeEmpty()
+        File(graph.dir, "pending_user_restore.yaml").backup()?.records() shouldBe OLD_PHONE.records()
+      }
+    }
+
+    // The order itself is DatabaseStartupTest; that the real operations stand at its steps can only be read from the source.
+    test("the application runs DatabaseStartup, and each of its steps is the real one") {
+      fun code(file: String) = scanFiles("app-compose/src/main").single { it.relativePath.endsWith("/$file") }.code
+      assertSoftly {
+        code("PwsComposeApplication.kt").let { app ->
+          app.split("get<DatabaseStartup>().start()").size - 1 shouldBe 1
+          app shouldNotContain "PwsDatabaseProvider"
+        }
+        val module = code("di/StartupModule.kt")
+        listOf(
+          "databaseExists = { PwsDatabaseProvider.databaseExists(androidContext()) }",
+          "restoreLater = { copy -> get<PendingRestore>().add(copy, newWins = true) }",
+          "open = { PwsDatabaseProvider.open(androidContext()) }",
+          "preparePendingRestore = { get<PendingRestore>().prepare() }",
+          "flavorTasks = { flavorStartupTasks(getKoin()) }",
+          "migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext()) }",
+          "isDatabaseOpen = { PwsDatabaseProvider.isOpen }",
+        ).forEach { step -> withClue(step) { module.split(step).size - 1 shouldBe 1 } }
+      }
     }
   })

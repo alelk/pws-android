@@ -283,7 +283,75 @@ L9 — `KeyManager.kt` 3 → 2; `StorageNamesPinnedTest` + `db_passphrase_alias`
 
 **Готово, когда:** L7 (кроме «начать заново») и L9 зелёные; `AppStartupWiringTest`, `LegacyMigrationGateTest` зелёные без правки
 ожиданий.
-**Заметки исполнителя:** —
+**Заметки исполнителя**
+
+**Статус: done (2026-12-24)**, opus. Не коммичено. pws-core не тронут. Логи: `.gate/android-20.3*`.
+
+*Код, `:data:db-android`:* `DatabaseOpening.kt` (новый: `Ready` / `Failed(DatabaseFailure, cause)`), `DatabaseOpener.kt`, `PwsDatabaseProvider.kt`
+(`open`, `getDatabase()`, `isOpen`, `databaseExists`; миграция берёт пароль у открывателя); `passphraseOrThrow` ушёл в тесты.
+*Код, `:app-compose`:* `DatabaseStartup.kt`, `DatabaseUnavailableScreen.kt` (новые), `MainActivity.kt` (`Songbook()` — только при Ready),
+`PwsComposeApplication.kt`, `PwsBackupAgent.kt`, `PendingRestore.kt`, `AndroidAppStartupTasks.kt`, `di/*`, две строки в четырёх `strings.xml`.
+*Тесты:* 7 замков `PENDING(20.3)` включены правкой только швов, ожидания прежние. Новые: `DatabaseStartupTest`, `add` без базы
+(`PendingRestoreImportTest`, `PendingRestoreWiringTest`), 6 тестов в `DatabaseOpenerTest`. Проверка порядка запуска перешла из
+`PendingRestoreWiringTest` (чтение исходника) в `DatabaseStartupTest` (поведение). *Списки:* L9 — пароль берут в 1 месте вместо 2,
+`StartupModule.kt` (4) вместо `PwsComposeApplication.kt`; `KNOWN_ANDROID_CATCHING` − `PwsComposeApplication.kt`, пол 19 → 18;
+`StorageNamesPinnedTest` + `pws_database_open`.
+
+**Решения**
+
+- **O-20.3-1.** Ready = база открыта **и** сделан весь пункт 3 порядка. Поэтому результат выбора файла и `onBackup` сами идут после миграции.
+- **O-20.3-2.** Копию не удалось прочитать или отдать → база **не открывается**, `KeyUnavailable`: иначе файл базы появится и потерю уже не заметить.
+- **O-20.3-3.** Отказ Room узнаётся по словам сообщения: своего класса у Room нет, а `IllegalStateException` — ещё и закрытый пул. Тест ищет эти слова
+  в самой библиотеке: сменятся в новой версии — упадёт.
+- **O-20.3-4.** Открывает базу только `DatabaseStartup`; `getDatabase()` до этого бросает, Koin неудачу не запоминает.
+- **O-20.3-5.** Запуск идёт в области приложения: поворот экрана его не обрывает. `Error` (нет библиотеки) — `Broken`, экран его бросает, как раньше.
+- **O-20.3-6.** Счётчик — раз за процесс, «ещё раз» его не увеличивает. Событие — на каждую попытку, рядом non-fatal `database_open_failed`.
+- **O-20.3-7.** `onBackup` ждёт исхода до 20 с (система даёт 30), потом не пишет ничего.
+
+**Проверено чтением, не запуском**
+
+- `PaymentActivity` после смерти процесса: контроллер, телеметрия и настройки (DataStore) базы не требуют.
+- Выбор файла при «Не сохранять действия»: результат ждёт в `ActivityResultRegistry` (байткод activity 1.13.0), пока при Ready не зарегистрируют
+  приёмник с тем же сохранённым ключом. На устройстве проверить обязательно.
+- Фоновые входы: своих `WorkManager`, `Service`, `Receiver`, `Provider` нет (исходники и слитые манифесты), только `PwsBackupAgent`.
+
+**Красные доказательства** — 21 порча кода, пойманы все. Главные:
+
+| Порча | Упал тест |
+|-------|-----------|
+| копия отдана после открытия; отказ копии не мешает открыть | `DatabaseStartupTest`: порядок; копия, которую нельзя отдать |
+| ворота открыты без базы; Ready до миграции | «gate stays closed»; «first screen and the gate wait» |
+| `onBackup` не смотрит на состояние; не ждёт; ждёт вечно | три теста `copyForCloud` |
+| счётчик на каждую попытку; не сброшен; в событии сообщение ошибки | «failed launches»; «three known values and nothing else» |
+| `add` спрашивает базу | `PendingRestoreImportTest` |
+| неудачная база запомнена; не закрыта; не спрошена; отказ `close` скрыл причину | L7 |
+| любой `IllegalStateException` — отказ Room; полный диск — временная ошибка | L7 |
+| второй `KeyManager.keys`; `get<BackupManager>()` до экрана | L9 |
+
+**Gate** `.gate/android-gate.sh 20.3`: `exit=1`, упали ровно классы из `env-failures.txt`; detekt, ktlint, lint зелёные, базлайны не тронуты.
+**Не запускалось:** Robolectric (в том числе `AppModulesTest`, `PendingRestoreAfterInstallTest` — их код изменён, проверить в CI), настоящие Keystore,
+SQLCipher и Room, экраны, release-сборка (R8), устройство.
+
+**Развилки — нужно решение**
+
+1. Запуск процесса ради облачной копии тоже считается неудачным запуском: «начать заново» (с третьего) может появиться раньше, чем
+   пользователь трижды увидел отказ. Предложение: в 20.5 считать только показанные экраны.
+2. `SharedPreferences`, которые не прочитались, остаются пустыми до смерти процесса: «ещё раз» при такой причине не поможет, перезапуск поможет.
+   Предложение: сказать об этом в тексте 20.5.
+3. `DatabaseOpenerDeviceTest` (`androidTest`) не заведён: нужны зависимости и runner в файлах сборки. Предложение: отдельный этап или ручной список.
+4. Пропущенная облачная копия повторится только после следующей записи в базу. Предложение: оставить.
+
+**Для 20.4:** `safetyCopy = { null }` в `di/StartupModule.kt`. Копии нет или её никогда не прочитать → `null`; исключение — только если поможет
+повтор. Писать копию — лишь при `DatabaseState.Ready`.
+**Для 20.5:** `DatabaseState.Failed(reason, failedLaunches)`, `DatabaseUnavailableScreen(observePreferences, onTryAgain)`; «начать заново» готовит файлы и зовёт
+`DatabaseStartup.start()`. Перенос файлов и `start()` должны идти под одним замком `turn` — сейчас он закрыт внутри класса.
+
+**Развилки из отчёта 20.3 (O-20.3-a…d, оркестратор)**
+
+- **a.** Процесс, запущенный только ради облачной копии, тоже считается неудачным запуском → 20.5 считает запуски, где экран отказа **был показан**.
+- **b.** `SharedPreferences`, не прочитавшие файл, пусты до конца процесса → в тексте временного сбоя есть «перезагрузите телефон» (как в таблице 20.5).
+- **c.** `DatabaseOpenerDeviceTest` не заведён: нужны зависимости и runner, эмулятора здесь нет. Остаётся ручной список внизу файла.
+- **d.** Пропущенная облачная копия повторится после следующей записи в базу; так и остаётся.
 
 ---
 

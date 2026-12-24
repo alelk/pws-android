@@ -56,7 +56,8 @@ there is no `pws.db`** (an empty file is no database).
 | the file was not read           | **unavailable**                                                             | the same                         |
 
 "Refused for good" is `AEADBadTagException` and `KeyPermanentlyInvalidatedException`; "no such key" is not, Android says so
-after any error of Keystore. *Lost* and *unavailable* change nothing on the phone, and the app does not start.
+after any error of Keystore. *Lost* and *unavailable* change nothing on the phone; the app shows "Your data could not be opened" with
+"Try again" instead of its screens.
 
 A passphrase that gives way to a new one stays as `db_passphrase.old.<n>` with its alias, and its Keystore key stays: the new
 one gets a key under a new alias.
@@ -80,4 +81,4 @@ or after 5 attempts.
 
 ---
 
-Last reviewed: 2026-12-23 (user data safety, stage 20.2)
+Last reviewed: 2026-12-23 (user data safety, stage 20.3)

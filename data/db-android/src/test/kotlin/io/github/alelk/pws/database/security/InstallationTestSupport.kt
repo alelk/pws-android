@@ -262,3 +262,10 @@ internal inline fun <reified T : Throwable> withoutConstructor(): T {
   val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
   return unsafe.allocateInstance(T::class.java) as T
 }
+
+/** The passphrase, or an exception: the test has no other way out. */
+internal fun DatabaseKey.passphraseOrThrow(): ByteArray = when (this) {
+  is DatabaseKey.Ready -> passphrase
+  is DatabaseKey.Lost -> throw IllegalStateException("the passphrase of the database is lost", cause)
+  is DatabaseKey.Unavailable -> throw IllegalStateException("the passphrase of the database is not available now", cause)
+}

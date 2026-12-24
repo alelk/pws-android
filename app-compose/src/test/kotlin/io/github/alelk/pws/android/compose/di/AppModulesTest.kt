@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import br.com.colman.kotest.FeatureSpec
 import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
 import io.github.alelk.pws.android.compose.DataStoreUserPreferencesRepository
+import io.github.alelk.pws.android.compose.DatabaseStartup
 import io.github.alelk.pws.android.compose.LegacyMigrationGate
 import io.github.alelk.pws.android.compose.PwsComposeApplication
 import io.github.alelk.pws.android.compose.flavor.MONETIZATION
@@ -20,7 +21,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
@@ -58,6 +60,7 @@ class AppModulesTest :
         koin.get<DonationPromptStateReadRepository>() shouldNotBe null
         koin.get<DonationPromptStateWriteRepository>() shouldNotBe null
         koin.get<LegacyMigrationGate>() shouldNotBe null
+        koin.get<DatabaseStartup>() shouldNotBe null
         koin.get<TelemetryConsentStore>() shouldNotBe null
 
         koin.get<UserPreferencesRepository>().shouldBeInstanceOf<DataStoreUserPreferencesRepository>()
@@ -71,7 +74,7 @@ class AppModulesTest :
         val probe: Telemetry = object : Telemetry by NoOpTelemetry {}
         val context = ApplicationProvider.getApplicationContext<PwsComposeApplication>()
         val consent = TelemetryConsentStore(context, defaultConsent = false)
-        val inputs = AppModuleInputs("test", probe, consent, CompletableDeferred())
+        val inputs = AppModuleInputs("test", probe, consent, CoroutineScope(Dispatchers.Unconfined))
         startKoin {
           androidContext(context)
           modules(appModules(inputs))

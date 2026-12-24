@@ -8,7 +8,7 @@ import kotlinx.coroutines.Deferred
 
 /**
  * Startup barrier: opens once the legacy-database migration (and the flavor's startup tasks) have
- * finished — successfully or not; [PwsComposeApplication] completes it in a `finally`.
+ * finished — successfully or not; [DatabaseStartup] completes it in a `finally`. Without a database it stays closed.
  *
  * Everything that installs books or restores user data — seeding built-in books, onboarding, the
  * pending backup restore — must [await] it first. Otherwise a seeded book makes the target database

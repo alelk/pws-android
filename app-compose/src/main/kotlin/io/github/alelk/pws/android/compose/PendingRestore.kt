@@ -54,6 +54,7 @@ import kotlin.coroutines.CoroutineContext
  * @param exportOwn what is in the **database** of this phone, without the pending file: it is asked whether 3.8.1 has applied the file
  * @param restore writes a backup into the user's data; **any** exception but a cancellation means "refused, nothing
  * written"
+ * @param isDatabaseOpen may [installedBooks] and [exportOwn] be asked; only [add] is called when they may not
  * @param write puts bytes into a file, replacing it; must be atomic
  */
 @Suppress("LongParameterList") // the seam of step 17 as planned: a folder, a version and four lambdas
@@ -64,6 +65,7 @@ internal class PendingRestore(
   private val exportOwn: suspend () -> Backup,
   private val restore: suspend (Backup, RestorePolicy) -> RestoreReport,
   private val telemetry: Telemetry,
+  private val isDatabaseOpen: () -> Boolean = { true },
   private val read: (String) -> BackupReading = BackupService()::read,
   write: (File, ByteArray) -> Unit = ::writeDurably,
 ) {
@@ -108,10 +110,13 @@ internal class PendingRestore(
   /**
    * Leaves [data] to be applied by [apply], next to what is waiting already. Where the two disagree, [newWins] says who is right.
    * Throws if it could not be written; then the pending file is as it was.
+   *
+   * Works without the database too, and never opens it: then no book counts as installed, and a file of 3.8.1 as not applied. It may
+   * be applied for the second time, nothing of it is lost.
    */
   suspend fun add(data: Backup, newWins: Boolean) = oneAtATime {
     if (data.recordCount() > 0) {
-      makeOurs()
+      makeOurs(if (isDatabaseOpen()) installedBooks else ({ emptySet() }))
       val all = withWaiting(data, newWins)
       if (!files.original.exists()) files.write(files.original, data.toBytes())
       files.write(files.pending, all.toBytes())
@@ -183,12 +188,12 @@ internal class PendingRestore(
   }
 
   /** After this a pending file, if there is one, is ours: with `original` next to it, and only what is not applied yet. */
-  private suspend fun makeOurs() {
+  private suspend fun makeOurs(installedBooks: suspend () -> Set<BookId> = this.installedBooks) {
     files.nextRest.delete() // if it cannot be deleted, the next pass overwrites it
     if (!files.pending.exists()) files.bringBackUnreadable(versionCode)
     // A file that is there next to an unreadable one came after it: the older copy must not come back over it.
     if (files.pending.exists()) files.supersedeUnreadable()
-    if (!files.original.exists()) adoptFileOf381()
+    if (!files.original.exists()) adoptFileOf381(installedBooks)
   }
 
   private suspend fun applyTo(installed: Set<BookId>) {
@@ -225,7 +230,7 @@ internal class PendingRestore(
    * `original` is written last — it is what stops this check from being repeated. To have the copy whole on the disk
    * while `pending` is already the rest, it is staged as `original-next` first.
    */
-  private suspend fun adoptFileOf381() {
+  private suspend fun adoptFileOf381(installedBooks: suspend () -> Set<BookId>) {
     if (files.isAdoptionCutOff()) return move(files.nextOriginal, files.original)
     if (!files.pending.exists()) return
     val bytes = files.pending.readBytes()
@@ -310,6 +315,7 @@ private val BackupReading.unread: Int get() = skipped.values.sum()
 internal fun pendingRestore(
   dir: File,
   telemetry: Telemetry,
+  isDatabaseOpen: () -> Boolean,
   books: () -> BookReadRepository,
   installedBooks: () -> InstalledBookObserveRepository,
   backupManager: () -> BackupManager,
@@ -323,6 +329,7 @@ internal fun pendingRestore(
   exportOwn = { backupManager().exportDatabase(source = "pending-restore") },
   restore = { copy, policy -> backupManager().restoreBackup(copy, policy) },
   telemetry = telemetry,
+  isDatabaseOpen = isDatabaseOpen,
 )
 
 private fun Backup.toBytes(): ByteArray = BackupService().writeAsString(this).toByteArray(Charsets.UTF_8)

@@ -7,13 +7,14 @@ The Android host carries **no business logic**. Its sole job is to bootstrap `pw
 │  pws-android  (this repo)                                          │
 │                                                                    │
 │  PwsComposeApplication                                             │
-│     └─ startKoin { modules(appModules(…)) }                        │
+│     ├─ startKoin { modules(appModules(…)) }                        │
+│     └─ DatabaseStartup.start() (in the background)                 │
 │                                                                    │
 │  MainActivity                                                      │
 │     ├─ enableEdgeToEdge()                                          │
 │     ├─ keep-screen-on window flag (AppRoot callback)               │
 │     ├─ *ExternalActions from platform/ (share, links, files)       │
-│     └─ setContent { AppRoot(*actions, …) }                         │
+│     └─ setContent { AppRoot(*actions, …) once DatabaseState.Ready }│
 │                                                                    │
 │  :data:db-android                                                  │
 │     ├─ PwsDatabaseProvider (Room + SQLCipher)                      │
@@ -53,13 +54,36 @@ bundles (see [`data-security.md`](data-security.md)).
 
 | Concern                   | Component                                                                        |
 |---------------------------|----------------------------------------------------------------------------------|
-| Database open + SQLCipher | `PwsDatabaseProvider` (file `pws.db`)                                            |
+| Database open + SQLCipher | `PwsDatabaseProvider` (file `pws.db`), `DatabaseOpener`                          |
 | Passphrase (per device)   | `KeyManager` → Keystore AES-GCM key, ciphertext in `SharedPreferences`           |
 | Bundle decryption key     | `DbKeyConfig` → XOR-obfuscated `BuildConfig`                                     |
 | File that does not open   | `SelfHealingOpenHelperFactory` + `discardHalfCreatedDatabase`                    |
 | Legacy migration          | `migrateDataFromPrevDatabase()` (user data of older database files)              |
 | Legacy read               | `openReadOnlyDatabase()` (plain SQLite, then SQLCipher)                          |
 | Schema/DAO                | (lives in `pws-core:data:db-room`)                                               |
+
+---
+
+## Startup
+
+`DatabaseStartup` runs in the application scope, so a recreated activity does not cut it short. "Try again" is the same function.
+
+1. No database file, but a safety copy → the copy goes to `PendingRestore`. Before the opening, which creates the file. If it cannot be
+   handed over, the database is not opened. (The copy itself does not exist yet: step 20.4 of plan 2026-12-23.)
+2. `PwsDatabaseProvider.open` and one query.
+3. `PendingRestore.prepare()`, the flavor's tasks, the migration of older databases.
+4. `LegacyMigrationGate` opens — even if 3 has failed — and the state becomes `Ready`.
+
+| State                 | `MainActivity` shows                    | `PwsBackupAgent.onBackup`                       |
+|-----------------------|-----------------------------------------|-------------------------------------------------|
+| `Opening`             | an empty screen in the user's theme     | waits up to 20 s, then writes nothing           |
+| `Ready`               | the app                                 | writes the copy                                 |
+| `Failed(reason, n)`   | "Your data could not be opened", "Try again" | nothing: the copy in the cloud stays       |
+| `Broken(error)`       | throws it: no native library            | nothing                                         |
+
+Reasons (`DatabaseFailure`): `NoSpace` — the disk is full, also when the passphrase could not be saved; `KeyLost`; `Unreadable` — not a
+database for this passphrase, damaged, or a schema refused by Room; `KeyUnavailable` — anything else, a later attempt may succeed.
+`n` is the number of failed launches in a row (`SharedPreferences` `pws_database_open`), `Ready` resets it.
 
 ---
 

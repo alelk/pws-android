@@ -1,14 +1,18 @@
 package io.github.alelk.pws.database
 
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteFullException
+import androidx.room.RoomDatabase
+import io.github.alelk.pws.database.security.DatabaseKey
 import io.github.alelk.pws.database.security.DatabaseKeys
 import io.github.alelk.pws.database.security.Installation
 import io.github.alelk.pws.database.security.Keystore
 import io.github.alelk.pws.database.security.STORED_PASSPHRASE
 import io.github.alelk.pws.database.security.Stored
 import io.github.alelk.pws.database.security.V1
-import io.github.alelk.pws.database.security.passphraseOrThrow
 import io.github.alelk.pws.database.security.withoutConstructor
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
@@ -18,10 +22,12 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
@@ -31,8 +37,8 @@ import kotlin.concurrent.thread
  * The mine: a database that does not open is a crash at every launch; and the way out of it loses the database, or the copy
  * of the user's data, when it is cut off half-way.
  *
- * `PENDING(20.3)` and `PENDING(20.5)` describe what those steps build. They change the seams at the end of the file ([launch],
- * [startAfresh]) and [Phone.newOpener], turn `xtest` into `test` and leave the expectations alone.
+ * `PENDING(20.5)` describes what that step builds. It changes the seam at the end of the file ([startAfresh]), turns `xtest` into
+ * `test` and leaves the expectations alone.
  */
 class DatabaseOpenerTest :
   FunSpec({
@@ -69,6 +75,14 @@ class DatabaseOpenerTest :
         phone.main.exists() shouldBe true
       }
 
+      test("the passphrase that has opened it is remembered with it, and only then") {
+        val phone = Phone(tempdir())
+        phone.opener.opened shouldBe null
+        phone.launch()
+        phone.opener.opened?.passphrase?.decodeToString() shouldBe STORED_PASSPHRASE
+        phone.opener.opened?.database shouldBeSameInstanceAs phone.made.single()
+      }
+
       test("an empty file is not a database, one byte is") {
         val phone = Phone(tempdir(), hasDatabase = false)
         val files = DatabaseFiles(phone.main)
@@ -81,8 +95,7 @@ class DatabaseOpenerTest :
     }
 
     context("a database that does not open") {
-      // PENDING(20.3)
-      xtest("[PENDING(20.3)] is an answer with a reason, whether it fails when it is made or when it is first asked") {
+      test("is an answer with a reason, whether it fails when it is made or when it is first asked") {
         val reasons = listOf(
           withoutConstructor<SQLiteFullException>() to Reason.NoSpace,
           withoutConstructor<SQLiteNotADatabaseException>() to Reason.Unreadable,
@@ -99,8 +112,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.3)
-      xtest("[PENDING(20.3)] without a passphrase it is not even tried, and the reason is that of the passphrase") {
+      test("without a passphrase it is not even tried, and the reason is that of the passphrase") {
         assertSoftly {
           mapOf(Keystore.HasAnotherKey to Reason.KeyLost, Keystore.KeyUnrecoverable to Reason.KeyUnavailable).forEach { (keystore, reason) ->
             val phone = Phone(tempdir(), keystore = keystore)
@@ -114,8 +126,7 @@ class DatabaseOpenerTest :
         }
       }
 
-      // PENDING(20.3)
-      xtest("[PENDING(20.3)] a clean install with a full disk: no space, and no database with a passphrase nobody has kept") {
+      test("a clean install with a full disk: no space, and no database with a passphrase nobody has kept") {
         val phone = Phone(tempdir(), stored = Stored.None, hasDatabase = false)
         phone.installation.storage.canWrite = false
         phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
@@ -124,8 +135,7 @@ class DatabaseOpenerTest :
         phone.launch().shouldBeInstanceOf<Seen.Opened>()
       }
 
-      // PENDING(20.3)
-      xtest("[PENDING(20.3)] is closed and not remembered: trying again opens a new one without a restart") {
+      test("is closed and not remembered: trying again opens a new one without a restart") {
         val phone = Phone(tempdir()).apply { failsToAnswer = withoutConstructor<SQLiteFullException>() }
         phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
         phone.made.map { it.isClosed } shouldBe listOf(true)
@@ -134,13 +144,61 @@ class DatabaseOpenerTest :
         phone.made.map { it.isClosed } shouldBe listOf(true, false)
       }
 
-      // PENDING(20.3)
-      xtest("[PENDING(20.3)] a failure to close it does not hide the reason") {
+      test("a failure to close it does not hide the reason") {
         val phone = Phone(tempdir()).apply {
           failsToAnswer = withoutConstructor<SQLiteFullException>()
           failsToClose = IllegalStateException("already closed")
         }
         phone.launch() shouldBe Seen.Failed(Reason.NoSpace)
+      }
+
+      test("any other error is temporary, and so is a passphrase that throws instead of answering") {
+        val errors = listOf(
+          withoutConstructor<SQLiteDiskIOException>(),
+          withoutConstructor<SQLiteCantOpenDatabaseException>(),
+          withoutConstructor<SQLiteDatabaseLockedException>(),
+          IllegalStateException("Connection pool is closed"),
+          IOException("no answer"),
+        )
+        assertSoftly {
+          errors.forEach { error ->
+            withClue(error.toString()) { Phone(tempdir()).apply { failsToAnswer = error }.launch() shouldBe Seen.Failed(Reason.KeyUnavailable) }
+          }
+          val noKeys = opener(Phone(tempdir()), keys = { throw errors.last() }).open()
+          noKeys.shouldBeInstanceOf<DatabaseOpening.Failed>().reason shouldBe DatabaseFailure.KeyUnavailable
+        }
+      }
+
+      test("an error wrapped in another one is seen") {
+        val wrapped = IllegalStateException("cannot open", IOException(withoutConstructor<SQLiteFullException>()))
+        Phone(tempdir()).apply { failsToAnswer = wrapped }.launch() shouldBe Seen.Failed(Reason.NoSpace)
+      }
+
+      test("the refusals of Room are told by their words, and Room still says them") {
+        val room = checkNotNull(RoomDatabase::class.java.getResource("/androidx/room/BaseRoomConnectionManager.class"))
+          .readBytes().toString(Charsets.ISO_8859_1)
+        assertSoftly {
+          REFUSALS_OF_ROOM.forEach { words ->
+            withClue(words) {
+              room shouldContain words
+              val refused = IllegalStateException("$words: expected 1, found 2")
+              Phone(tempdir()).apply { failsToAnswer = refused }.launch() shouldBe Seen.Failed(Reason.Unreadable)
+            }
+          }
+        }
+      }
+
+      test("the answer carries what has happened") {
+        val error = withoutConstructor<SQLiteFullException>()
+        val phone = Phone(tempdir()).apply { failsToAnswer = error }
+        phone.opener.open().shouldBeInstanceOf<DatabaseOpening.Failed>().cause shouldBeSameInstanceAs error
+      }
+
+      test("an Error is not an answer: it gets out, and what has been made is closed") {
+        val phone = Phone(tempdir()).apply { failsToAnswer = UnsatisfiedLinkError("no sqlcipher") }
+        phone.launch() shouldBe Seen.Crashed("UnsatisfiedLinkError")
+        phone.made.map { it.isClosed } shouldBe listOf(true)
+        phone.opener.opened shouldBe null
       }
 
       test("its files stay as they were") {
@@ -263,7 +321,7 @@ class DatabaseOpenerTest :
 /** `pws.db` and its three side files. */
 private const val OLD_FILES = 4
 
-/** Why the database did not open, by the table of step 20.3. */
+/** Why the database did not open, by the table of step 20.3; the names are those of [DatabaseFailure]. */
 private enum class Reason { NoSpace, KeyUnavailable, KeyLost, Unreadable }
 
 /** What a launch comes to. */
@@ -271,7 +329,7 @@ private sealed interface Seen {
   data class Opened(val database: FakeDatabase) : Seen
   data class Failed(val reason: Reason) : Seen
 
-  /** Today: the app is gone. */
+  /** The exception has got out: the app is gone. */
   data class Crashed(val error: String) : Seen
 }
 
@@ -296,6 +354,14 @@ private class FakeDatabase(private val phone: Phone, val passphrase: String) {
     phone.failsToClose?.let { throw it }
   }
 }
+
+private fun opener(phone: Phone, keys: () -> DatabaseKey) = DatabaseOpener<FakeDatabase>(
+  keys = keys,
+  makeDatabase = { error("not without a passphrase") },
+  ask = {},
+  close = {},
+  files = DatabaseFiles(phone.main),
+)
 
 /** A phone with (or without) a database of the user in the folder `databases`; its first line is the passphrase that opens it. */
 private class Phone(
@@ -342,8 +408,10 @@ private class Phone(
   }
 
   private fun newOpener() = DatabaseOpener(
-    keys = { installation.keys().passphrase().passphraseOrThrow() },
-    openDatabase = ::make,
+    keys = { installation.keys().passphrase() },
+    makeDatabase = ::make,
+    ask = FakeDatabase::ask,
+    close = FakeDatabase::close,
     files = DatabaseFiles(main),
   )
 
@@ -354,9 +422,15 @@ private class Phone(
   }
 }
 
-/** The seam of 20.3: today the first screen asks the database, and nobody catches what it throws. */
-private fun Phone.launch(): Seen = runCatching { opener.open().also { it.ask() } }
-  .fold({ Seen.Opened(it) }, { Seen.Crashed(it.javaClass.simpleName) })
+private fun Phone.launch(): Seen = runCatching { opener.open() }.fold(
+  {
+    when (it) {
+      is DatabaseOpening.Ready -> Seen.Opened(it.database)
+      is DatabaseOpening.Failed -> Seen.Failed(Reason.valueOf(it.reason.name))
+    }
+  },
+  { Seen.Crashed(it.javaClass.simpleName) },
+)
 
 /**
  * The seam of 20.5: [saveCopy] hands the copy of the user's data over to the pending restore, [rename] moves a file and says

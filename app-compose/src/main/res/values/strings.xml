@@ -14,4 +14,6 @@
   <string name="bundle_imported">Bundle imported</string>
   <string name="bundle_import_failed">Bundle import failed</string>
   <string name="no_app_to_open_link">No app found to open this</string>
+  <string name="database_open_failed">Your data could not be opened</string>
+  <string name="database_open_try_again">Try again</string>
 </resources>

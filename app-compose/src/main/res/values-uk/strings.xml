@@ -14,4 +14,6 @@
   <string name="bundle_imported">Збірник імпортовано</string>
   <string name="bundle_import_failed">Не вдалося імпортувати збірник</string>
   <string name="no_app_to_open_link">Не знайдено застосунок для відкриття</string>
+  <string name="database_open_failed">Не вдалося відкрити дані</string>
+  <string name="database_open_try_again">Спробувати ще раз</string>
 </resources>

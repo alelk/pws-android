@@ -5,21 +5,16 @@ import android.database.sqlite.SQLiteDatabase
 import cafe.adriel.voyager.core.registry.ScreenRegistry
 import io.github.alelk.pws.android.compose.di.AppModuleInputs
 import io.github.alelk.pws.android.compose.di.appModules
-import io.github.alelk.pws.android.compose.flavor.flavorStartupTasks
 import io.github.alelk.pws.android.compose.telemetry.AppMetricaTelemetry
 import io.github.alelk.pws.android.compose.telemetry.TelemetryConsentStore
-import io.github.alelk.pws.database.PwsDatabaseProvider
 import io.github.alelk.pws.domain.telemetry.NoOpTelemetry
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.features.di.appScreenModule
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext
@@ -93,38 +88,16 @@ class PwsComposeApplication : Application() {
       appScreenModule()
     }
 
-    // Opens once the legacy-database migration has finished (see LegacyMigrationGate, di/StartupModule).
-    val legacyMigrationDone = CompletableDeferred<Unit>()
-
     // Defensive: guards against a stray already-started Koin instance (e.g. Robolectric
     // re-instantiating the Application without a clean process restart between test runs).
     if (GlobalContext.getOrNull() != null) stopKoin()
 
     startKoin {
       androidContext(this@PwsComposeApplication)
-      modules(appModules(AppModuleInputs(appVersion, telemetry, telemetryConsent, legacyMigrationDone)))
+      modules(appModules(AppModuleInputs(appVersion, telemetry, telemetryConsent, applicationScope)))
     }
 
-    // Legacy data first, strictly before anything installs books (C2 in the 2026-09-29 plan). The
-    // gate opens in `finally` — a failed migration must never keep the app on the loading screen.
-    applicationScope.launch {
-      try {
-        // Before everything else: it compares a copy left by 3.8.1 with what is in the database, and neither the
-        // migration nor a new book may have added anything by then (plan 2026-12-23, DS6). Errors do not get out of it.
-        get<PendingRestore>().prepare()
-        // Android lifecycle (L6 KNOWN): a failed flavor task is a non-fatal, a cancellation is not (rethrown first).
-        try {
-          flavorStartupTasks(GlobalContext.get())
-        } catch (e: CancellationException) {
-          throw e
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-          telemetry.recordError(e, "flavor_startup_failed")
-        }
-        val outcomes = PwsDatabaseProvider.runLegacyMigration(this@PwsComposeApplication, get())
-        telemetry.reportLegacyMigration(outcomes)
-      } finally {
-        legacyMigrationDone.complete(Unit)
-      }
-    }
+    // The database, then everything that goes before the first screen, in the background; the order is in DatabaseStartup.
+    get<DatabaseStartup>().start()
   }
 }

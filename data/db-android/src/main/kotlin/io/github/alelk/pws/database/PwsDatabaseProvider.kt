@@ -2,31 +2,57 @@ package io.github.alelk.pws.database
 
 import android.content.Context
 import androidx.room.Room
+import io.github.alelk.pws.database.security.DatabaseKey
+import io.github.alelk.pws.database.security.DatabaseKeys
 import io.github.alelk.pws.database.security.KeyManager
 import io.github.alelk.pws.database.security.LegacyPassphrase
-import io.github.alelk.pws.database.security.passphraseOrThrow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
+/**
+ * The one door to `pws.db`. [open] is called by the startup of the app alone (`DatabaseStartup` in the shell); everybody else gets
+ * the database that is already open, and never opens it by asking for it.
+ */
 object PwsDatabaseProvider {
+  /** [keys] gives null in a build without encryption. */
+  private class Door(val keys: () -> DatabaseKeys?, val opener: DatabaseOpener<PwsDatabase>)
+
   @Volatile
-  private var opener: DatabaseOpener<PwsDatabase>? = null
+  private var door: Door? = null
 
-  fun getDatabase(context: Context): PwsDatabase = opener(context).open()
+  /** Blocks: Keystore, the disk, migrations of the schema. The native library that is not there is an `Error`, not an answer. */
+  fun open(context: Context): DatabaseOpening<PwsDatabase> = door(context).opener.open()
 
-  private fun opener(context: Context): DatabaseOpener<PwsDatabase> = opener ?: synchronized(this) {
-    opener ?: newOpener(context.applicationContext).also { opener = it }
+  /** Throws when the database is not open. */
+  fun getDatabase(): PwsDatabase = opened().database
+
+  val isOpen: Boolean get() = door?.opener?.opened != null
+
+  /** Is there a file of the database on the disk; an empty one does not count. */
+  fun databaseExists(context: Context): Boolean = files(context).exists()
+
+  private fun opened(): DatabaseOpener.Opened<PwsDatabase> = checkNotNull(door?.opener?.opened) { "the database is not open" }
+
+  private fun door(context: Context): Door = door ?: synchronized(this) {
+    door ?: newDoor(context.applicationContext).also { door = it }
   }
 
-  private fun newOpener(context: Context): DatabaseOpener<PwsDatabase> {
+  private fun newDoor(context: Context): Door {
     System.loadLibrary("sqlcipher")
-    return DatabaseOpener(
-      keys = { if (BuildConfig.DB_ENCRYPTED) KeyManager.keys(context).passphrase().passphraseOrThrow() else ByteArray(0) },
-      openDatabase = { passphrase -> buildDatabase(context, passphrase) },
-      files = DatabaseFiles(context.getDatabasePath(DATABASE_NAME)),
+    val keys = { if (BuildConfig.DB_ENCRYPTED) KeyManager.keys(context) else null }
+    val opener = DatabaseOpener(
+      keys = { keys()?.passphrase() ?: DatabaseKey.Ready(ByteArray(0)) },
+      makeDatabase = { passphrase -> buildDatabase(context, passphrase) },
+      ask = { database -> runBlocking { database.bookDao().count() } },
+      close = PwsDatabase::close,
+      files = files(context),
     )
+    return Door(keys, opener)
   }
+
+  private fun files(context: Context) = DatabaseFiles(context.getDatabasePath(DATABASE_NAME))
 
   private fun buildDatabase(context: Context, passphrase: ByteArray): PwsDatabase = Room
     .databaseBuilder(context, PwsDatabase::class.java, DATABASE_NAME)
@@ -38,26 +64,26 @@ object PwsDatabaseProvider {
 
   /**
    * Migrates user data from legacy database files (older app versions / the RuStore fork) into
-   * [database]. Must run on a background thread, once at app start **before** anything installs
+   * the open database. Must run on a background thread, once at app start **before** anything installs
    * books (seeding, onboarding, pending backup restore) — see `LegacyMigrationGate` in the shell.
+   * Throws when the database is not open.
    *
    * [countAttempt] = `true` for the startup run (bounded by the retry cap); pass `false` for the
    * extra retries triggered by a book install, see [hasPendingLegacyMigration]. Runs are serialised.
    *
    * @return one outcome per legacy file found (empty when there is nothing to migrate).
    */
-  suspend fun runLegacyMigration(context: Context, database: PwsDatabase, countAttempt: Boolean = true): List<LegacyMigrationOutcome> =
-    legacyMigrationMutex.withLock {
-      if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
-      val keys = if (BuildConfig.DB_ENCRYPTED) KeyManager.keys(context) else null
-      migrateDataFromPrevDatabase(
-        context = context,
-        currentDatabase = database,
-        passphrase = keys?.passphrase()?.passphraseOrThrow() ?: ByteArray(0),
-        legacyPassphrase = { keys?.legacyPassphrase() ?: LegacyPassphrase.None },
-        countAttempt = countAttempt,
-      )
-    }
+  suspend fun runLegacyMigration(context: Context, countAttempt: Boolean = true): List<LegacyMigrationOutcome> = legacyMigrationMutex.withLock {
+    if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
+    val opened = opened()
+    migrateDataFromPrevDatabase(
+      context = context,
+      currentDatabase = opened.database,
+      passphrase = opened.passphrase,
+      legacyPassphrase = { door?.keys?.invoke()?.legacyPassphrase() ?: LegacyPassphrase.None },
+      countAttempt = countAttempt,
+    )
+  }
 
   /**
    * True while a legacy database file is still waiting (e.g. a previous run could not match

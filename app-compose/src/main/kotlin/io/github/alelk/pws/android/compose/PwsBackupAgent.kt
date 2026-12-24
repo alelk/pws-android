@@ -10,21 +10,20 @@ import io.github.alelk.pws.domain.telemetry.TelemetryAttr
 import io.github.alelk.pws.portable.BackupService
 import io.github.alelk.pws.portable.model.Backup
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 class PwsBackupAgent : BackupAgent() {
 
   override fun onBackup(oldState: ParcelFileDescriptor, data: BackupDataOutput, newState: ParcelFileDescriptor) {
-    // Key/value backup runs the app's Application (and so Koin) normally. Should Koin still be missing, write
-    // nothing: the transport keeps the previous backup data of this key. The startup may still be running: the export waits
-    // for its step with the pending file and knows a file that startup has not seen yet ([PendingRestore.exportWithPending]).
-    val backupManager = GlobalContext.getOrNull()?.get<BackupManager>() ?: return
-    val yaml = runBlocking {
-      val backup = backupManager.exportBackup(source = "android-backup")
-      BackupService().writeAsString(backup)
-    }
-    val bytes = yaml.toByteArray(Charsets.UTF_8)
+    // Key/value backup runs the app's Application (and so Koin) normally. Nothing written - without Koin or without the
+    // database - means that the transport keeps the previous backup data of this key.
+    val koin = GlobalContext.getOrNull() ?: return
+    val bytes = runBlocking {
+      koin.get<DatabaseStartup>().copyForCloud { koin.get<BackupManager>().exportBackup(source = "android-backup") }
+    } ?: return
     data.writeEntityHeader(KEY, bytes.size)
     data.writeEntityData(bytes, bytes.size)
   }
@@ -58,6 +57,18 @@ class PwsBackupAgent : BackupAgent() {
     const val KEY = "user_data_v1"
   }
 }
+
+/**
+ * The copy that goes to the cloud, or null when the database is not ready: an empty or partial copy must not take the place of the
+ * one that is there. The process may have been started for this backup, so the startup gets its time, but less than the
+ * system gives the agent (30 s) before it kills the process.
+ */
+internal suspend fun DatabaseStartup.copyForCloud(export: suspend () -> Backup): ByteArray? {
+  val isReady = withTimeoutOrNull(STARTUP_TIMEOUT) { outcome() } == DatabaseState.Ready
+  return if (isReady) BackupService().writeAsString(export()).toByteArray(Charsets.UTF_8) else null
+}
+
+private val STARTUP_TIMEOUT = 20.seconds
 
 /**
  * Exactly [size] bytes: one call of [read] (buffer, offset, count; returns how many it gave) may give fewer. Fewer in

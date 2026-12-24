@@ -67,7 +67,7 @@ Pending разрешается ровно один раз, в `MainActivity`:
 События: `screen_view`, `song_open`, `search` (только длина запроса + число результатов),
 `book_install`, `book_update`, `book_uninstall`, `book_import`, `onboarding_complete`,
 `paywall_shown`, `purchase`, `donation_prompt`, `premium_upsell_shown`, `entitlement_resolved`,
-`legacy_migration`, `backup_restore`.
+`legacy_migration`, `backup_restore`, `database_open`.
 
 RuStore (plan 2026-09-29):
 
@@ -101,6 +101,15 @@ RuStore (plan 2026-09-29):
 
 Non-fatal: `pending_restore_failed` (`stage`), `pending_restore_refused` (`stage` — раздел), `pending_restore_unreadable`,
 `backup_import_failed`, `backup_export_failed`, `backup_export_without_pending` (копия сделана из одной базы: отложенный файл не прочитался).
+
+База не открылась (plan 2026-12-23, step 20.3) — событие `database_open`, только при отказе, по одному на попытку:
+
+- `result`: `failed`;
+- `kind`: `no_space` — нет места; `key_unavailable` — ключ сейчас не читается или другая временная ошибка; `key_lost` — ключ потерян;
+  `unreadable` — файл не база, повреждён или Room отказал схеме;
+- `attempt` — который неудачный запуск подряд; «Попробовать ещё раз» в том же запуске число не меняет.
+
+Рядом — non-fatal `database_open_failed` с классом ошибки, без сообщения.
 
 User properties: `flavor`, `bundle_variant`, `device_language`, `installed_books`.
 

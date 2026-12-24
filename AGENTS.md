@@ -59,6 +59,7 @@ Preinstalled books: `seedBooksByFlavor` in `app-compose/build.gradle.kts`. The t
 MainActivity (Android)
   ├─ initialises Koin via PwsComposeApplication
   ├─ applies the keep-screen-on preference (window flag) when AppRoot reports it
+  ├─ waits for DatabaseStartup: only Ready shows what is below, a failure shows "try again"
   ├─ builds the *ExternalActions of pws-core from platform/ (share, links, file pickers)
   └─ calls AppRoot(...)             ← from pws-core :features
         ↓
@@ -76,6 +77,9 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
   touch DataStore.
 - **Database:** Room provider lives in `:data:db-android`, schema/DAOs/repos in `pws-core` (
   `:data:db-room`, `:data:repo-room`).
+- **Startup:** `DatabaseStartup` (started by `PwsComposeApplication`, repeated by "try again") hands over a safety copy when there is no
+  database file, opens the database, prepares `PendingRestore`, runs the legacy migration, opens `LegacyMigrationGate` — in this order.
+  `single<PwsDatabase>` gives only a database that is already open and throws before that.
 - **DB security:** SQLCipher + Android Keystore — see [
   `docs/data-security.md`](docs/data-security.md).
 - **Backup/restore:** `BackupManager` + `BackupService` in `:app-compose`.
@@ -109,14 +113,16 @@ Composite-built dependencies from `../pws-core`:
 
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
-  ├ MainActivity.kt              activity + AppRoot wiring
-  ├ PwsComposeApplication.kt     telemetry, Koin start, pending restore + legacy migration at startup
+  ├ MainActivity.kt              activity + AppRoot wiring, behind DatabaseState.Ready
+  ├ PwsComposeApplication.kt     telemetry, Koin start, starts DatabaseStartup
+  ├ DatabaseStartup.kt           the startup order, whether the database is ready, failed launches in a row (JVM-testable)
+  ├ DatabaseUnavailableScreen.kt shown while the database is being opened and when it has not opened
   ├ di/                          Koin modules; loading order in AppModules.kt
   ├ platform/                    Android side of the *ExternalActions (share, links, backup file, bundle import)
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
   ├ BackupManager.kt             export (database + what waits for its books) / restore of user data (pws-core use cases)
-  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy, on restore only stores it
+  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready), on restore only stores it
   ├ PendingRestore.kt            copy from the old phone, manual import: applied book by book (files: see its KDoc)
   ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
@@ -125,7 +131,8 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
 
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SQLCipher factory + withPwsSchema(); runs the legacy migration
-  ├ DatabaseOpener.kt            opens the database once and remembers it (no Android, JVM-testable)
+  ├ DatabaseOpener.kt            opens the database once and remembers it; a failure is an answer with a reason (no Android, JVM-testable)
+  ├ DatabaseOpening.kt           that answer: Ready or Failed(DatabaseFailure, cause)
   ├ DatabaseFiles.kt             the database file and its directory
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
@@ -239,13 +246,16 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 ### RuStore (`rustore` flavor) — compatibility with the published fork
 
 - ✅ **Storage names are pinned (G3)**: DataStore `app-settings`, `pws-app-preferences`, SharedPreferences
-  `pws_donation` / `pws_catalog_source`, DB `pws.db` — `StorageNamesPinnedTest`.
+  `pws_donation` / `pws_catalog_source` / `pws_database_open`, DB `pws.db` — `StorageNamesPinnedTest`.
 - ❌ **Never rename, clear, delete or open a second DataStore on `pws-app-preferences`** (keys
   `purchase_full_access`, `purchase_subscription_until`). It is the paid status of existing RuStore
   users; `LegacyRuStoreEntitlementStore` is its only owner and writes are monotonic (grant/extend only).
 - ✅ **Anything that installs books or restores user data at startup awaits `LegacyMigrationGate`**
   (legacy DB migration runs first). Keep `DATABASE_PREV_NAMES` complete — a missing legacy file name
   silently loses users' favorites/history.
+- ❌ **Only `DatabaseStartup` opens the database** (`PwsDatabaseProvider.open`): opening creates the file, and after that nobody can tell
+  that the data had been lost. A background entry point waits for `DatabaseStartup.outcome()` (as `PwsBackupAgent` does), and in
+  `MainActivity` whatever needs a repository is made inside `Songbook()`. `OneDoorToDatabaseTest`, `DatabaseStartupTest`.
 - ✅ Purchases are a build flag: `-Ppws.rustore.purchasesEnabled=true` (default off →
   `MonetizationMode.PremiumComingSoon`, the Pay SDK is not even in Koin).
 - See `docs/ai/plans/2026-09-29_rustore-release-compat-pro-coming-soon_plan.md` (§3 invariants).

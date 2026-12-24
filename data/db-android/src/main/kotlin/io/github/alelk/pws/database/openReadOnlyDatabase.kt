@@ -30,7 +30,7 @@ private val keepDamagedFile = DatabaseErrorHandler { db ->
  *
  * @throws LegacyPassphraseUnavailableException the file does not open now, and may open later
  *
- * Requires the SQLCipher native library to be loaded (done in [PwsDatabaseProvider.getDatabase]).
+ * Requires the SQLCipher native library to be loaded (done in [PwsDatabaseProvider.open]).
  */
 internal fun openReadOnlyDatabase(
   dbFile: File,

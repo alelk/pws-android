@@ -28,7 +28,7 @@ internal fun appModules(inputs: AppModuleInputs): List<Module> = listOf(
   useCasesModule,
   featuresModule,
   preferencesModule,
-  startupModule(inputs.legacyMigrationDone),
+  startupModule(inputs.applicationScope),
   monetizationModule,
   // After featuresModule (overrides its NoOpTelemetry default), before the flavor modules so
   // a flavor could still substitute its own provider.

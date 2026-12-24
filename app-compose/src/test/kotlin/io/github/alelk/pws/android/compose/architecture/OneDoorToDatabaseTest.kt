@@ -15,7 +15,7 @@ import io.kotest.matchers.string.shouldContain
  * Why: the rules of the door (a failure is an answer; a new passphrase is made only without a database) do not hold for whoever
  * goes past it, and nothing fails: a second opener works until the day Keystore does not answer.
  *
- * See it red: call `PwsDatabaseProvider.getDatabase(this)` in `MainActivity`, and run
+ * See it red: call `PwsDatabaseProvider.getDatabase()` in `MainActivity`, and run
  * `./gradlew :app-compose:testRuDebugUnitTest --tests '*OneDoorToDatabaseTest'`, then revert.
  */
 class OneDoorToDatabaseTest :
@@ -40,13 +40,11 @@ class OneDoorToDatabaseTest :
       }
     }
 
-    // PENDING(20.3): today the opener and the legacy migration each ask for it.
-    xtest("[PENDING(20.3)] the passphrase is taken in one place") {
+    test("the passphrase is taken in one place") {
       users(TAKES_PASSPHRASE).values.sum() shouldBe 1
     }
 
-    // PENDING(20.3)
-    xtest("[PENDING(20.3)] MainActivity.onCreate asks for nothing that opens the database before it shows the screen") {
+    test("MainActivity.onCreate asks for nothing that opens the database before it shows the screen") {
       val beforeTheScreen = production.single { it.relativePath.endsWith("/MainActivity.kt") }.code
         .substringAfter("override fun onCreate(").substringBefore("setContent {")
       beforeTheScreen shouldContain "super.onCreate("
@@ -82,7 +80,7 @@ private val DOORS = listOf(
   Door(
     "takes the passphrase",
     TAKES_PASSPHRASE,
-    mapOf("PwsDatabaseProvider.kt" to (2 to "to open `pws.db`; to read a database of 3.2.x (step 20.3 leaves one)")),
+    mapOf("PwsDatabaseProvider.kt" to (1 to "to open `pws.db`; the legacy migration takes it from the opener")),
   ),
   Door(
     "decides about the passphrase",
@@ -103,8 +101,8 @@ private val DOORS = listOf(
     "calls PwsDatabaseProvider",
     Regex("""\bPwsDatabaseProvider\s*\.\s*\w+"""),
     mapOf(
-      "DatabaseModule.kt" to (1 to "`single<PwsDatabase>`: everybody else gets the database from Koin"),
-      "PwsComposeApplication.kt" to (1 to "the legacy migration at startup"),
+      "DatabaseModule.kt" to (1 to "`single<PwsDatabase>`: everybody else gets the open database from Koin"),
+      "StartupModule.kt" to (4 to "the steps of DatabaseStartup: is there a file, open, the legacy migration; is it open - for PendingRestore"),
       "AndroidAppStartupTasks.kt" to (2 to "the legacy migration after a book is installed"),
       "KeyManager.kt" to (1 to "only the file name"),
     ),

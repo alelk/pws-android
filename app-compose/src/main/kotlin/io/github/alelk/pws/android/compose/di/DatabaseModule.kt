@@ -18,7 +18,8 @@ import kotlin.time.ExperimentalTime
 
 @OptIn(ExperimentalTime::class)
 internal val databaseModule = module {
-  single<PwsDatabase> { PwsDatabaseProvider.getDatabase(androidContext()) }
+  // Opened by DatabaseStartup alone; whoever asks before that gets an exception, and a new try the next time.
+  single<PwsDatabase> { PwsDatabaseProvider.getDatabase() }
   single<DataStore<Preferences>> { androidContext().appSettingsDataStore() }
   // Backup use cases over the repositories of repoRoomModule; settings: the raw `app-theme` of the DataStore above.
   single<BackupSettingsPort> { DataStoreBackupSettings(get<DataStore<Preferences>>()) }

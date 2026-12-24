@@ -52,7 +52,9 @@ around.** `pws-core` must not import Android types.
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   MainActivity.kt                  activity + AppRoot wiring (does not read DataStore)
-  PwsComposeApplication.kt         telemetry, Koin start, startup order
+  PwsComposeApplication.kt         telemetry, Koin start
+  DatabaseStartup.kt               startup order, state of the database, failed launches in a row
+  DatabaseUnavailableScreen.kt     shown until the database is ready
   di/                              Koin modules
   platform/                        Android side of the pws-core *ExternalActions
   ThemePreferences.kt              DataStore keys / serialisers
@@ -70,7 +72,8 @@ app-compose/src/<flavor>/          flavor-specific overrides (ru / uk / full / r
 ```
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   PwsDatabaseProvider.kt           Room.databaseBuilder() + SupportOpenHelperFactory(passphrase)
-  DatabaseOpener.kt                opens the database once and remembers it (no Android)
+  DatabaseOpener.kt                opens the database once and remembers it; a failure is an answer (no Android)
+  DatabaseOpening.kt               that answer: Ready or Failed with a reason
   DatabaseFiles.kt                 the database file and its directory
   SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished

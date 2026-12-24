@@ -252,6 +252,32 @@ class PendingRestoreImportTest :
       phone.original.bytes() shouldBe OLD_PHONE.toBytes().toList()
     }
 
+    test("add works without the database and never asks it: with nothing waiting, over our copy, over a file of 3.8.1") {
+      val before = mapOf<String, (Phone) -> Unit>(
+        "nothing" to {},
+        "ours" to { it.accept(PART_OF_BOOK_1) },
+        "3.8.1" to { it.leaveFileOf381(PART_OF_BOOK_1) },
+      )
+      before.forEach { (what, leave) ->
+        val phone = Phone(tempdir(), setOf(BOOK_1))
+        leave(phone)
+        phone.onInstalledBooks = { throw IOException("the database is not open") }
+        phone.onExportOwn = { throw IOException("the database is not open") }
+
+        phone.appWithoutDatabase().add(REST_OF_BOOK_2, newWins = true)
+
+        phone.onInstalledBooks = {}
+        phone.onExportOwn = {}
+        val expected = if (what == "nothing") REST_OF_BOOK_2 else PART_OF_BOOK_1.mergedWith(REST_OF_BOOK_2)
+        withClue(what) {
+          phone.pending.backup()?.records() shouldBe expected.records()
+          phone.installed += BOOK_2
+          repeat(2) { phone.launchApp() }
+          phone.restored.map { it.records() } shouldBe listOf(expected.records())
+        }
+      }
+    }
+
     test("newWins says whose text of a song stays; nothing of either is lost") {
       mapOf(true to "from the file", false to "my other edit").forEach { (newWins, lyric) ->
         val phone = Phone(tempdir())

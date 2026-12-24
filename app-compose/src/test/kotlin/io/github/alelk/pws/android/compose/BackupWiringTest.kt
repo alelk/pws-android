@@ -47,7 +47,8 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -163,7 +164,7 @@ private class InstalledApp(private val dir: File) {
   private val koin: Koin = koinApplication {
     modules(
       databaseModule,
-      startupModule(CompletableDeferred()),
+      startupModule(CoroutineScope(Dispatchers.Unconfined)),
       module {
         single<Context> { context }
         single<Telemetry> { NoOpTelemetry }

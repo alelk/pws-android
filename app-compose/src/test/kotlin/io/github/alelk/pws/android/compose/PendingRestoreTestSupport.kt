@@ -183,6 +183,9 @@ internal class Phone(private val dir: File, books: Set<BookId> = emptySet()) {
   /** The app process of [version], with the production reader and writer. */
   fun app(version: Int = VERSION) = PendingRestore(dir, version, installedBooks, exportOwn, restore, telemetry)
 
+  /** The app before the database is opened, or whose database does not open. */
+  fun appWithoutDatabase() = PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, isDatabaseOpen = { false })
+
   fun appWithFullDisk(): PendingRestore {
     val write: (File, ByteArray) -> Unit = { _, _ -> throw IOException("no space left") }
     return PendingRestore(dir, VERSION, installedBooks, exportOwn, restore, telemetry, write = write)

@@ -73,13 +73,6 @@ internal sealed interface DatabaseKey {
 
 internal class PassphraseNotSavedException : IOException("the encrypted passphrase did not get to the disk")
 
-/** The passphrase, or an exception: a caller that has no other way out. */
-internal fun DatabaseKey.passphraseOrThrow(): ByteArray = when (this) {
-  is DatabaseKey.Ready -> passphrase
-  is DatabaseKey.Lost -> throw IllegalStateException("the passphrase of the database is lost", cause)
-  is DatabaseKey.Unavailable -> throw IllegalStateException("the passphrase of the database is not available now", cause)
-}
-
 /** The passphrase of older versions (v1): a database of 3.2.x is encrypted with it. */
 internal sealed interface LegacyPassphrase {
   data object None : LegacyPassphrase

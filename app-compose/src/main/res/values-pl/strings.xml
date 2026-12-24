@@ -14,4 +14,6 @@
   <string name="bundle_imported">Zbiór zaimportowany</string>
   <string name="bundle_import_failed">Nie udało się zaimportować zbioru</string>
   <string name="no_app_to_open_link">Nie znaleziono aplikacji do otwarcia</string>
+  <string name="database_open_failed">Nie udało się otworzyć danych</string>
+  <string name="database_open_try_again">Spróbuj ponownie</string>
 </resources>

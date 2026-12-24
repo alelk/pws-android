@@ -60,7 +60,7 @@ class PendingRestoreAfterInstallTest :
           val installedBooks = InstalledBookRepositoryImpl(db.installedBookDao())
           val pending = File(ctx.filesDir, PendingRestore.FILE_NAME)
           val pendingRestore =
-            pendingRestore(ctx.filesDir, NoOpTelemetry, { books }, { installedBooks }, { backupManager })
+            pendingRestore(ctx.filesDir, NoOpTelemetry, { true }, { books }, { installedBooks }, { backupManager })
           pendingRestore.accept(BackupService().writeAsString(pendingBackup()).toByteArray(Charsets.UTF_8))
 
           val steps = mutableListOf<String>()

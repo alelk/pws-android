@@ -3,7 +3,6 @@ package io.github.alelk.pws.android.compose
 import android.content.Context
 import io.github.alelk.pws.contentdelivery.install.SeedBooksFromAssetsUseCase
 import io.github.alelk.pws.database.LegacyMigrationOutcome
-import io.github.alelk.pws.database.PwsDatabase
 import io.github.alelk.pws.database.PwsDatabaseProvider
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.features.platform.AppStartupTasks
@@ -31,7 +30,6 @@ class AndroidAppStartupTasks internal constructor(
     migrationGate: LegacyMigrationGate,
     telemetry: Telemetry,
     seedBooksFromAssets: SeedBooksFromAssetsUseCase,
-    database: () -> PwsDatabase,
     applyPendingRestore: suspend () -> Unit,
   ) : this(
     migrationGate = migrationGate,
@@ -39,7 +37,7 @@ class AndroidAppStartupTasks internal constructor(
     operations = StartupOperations(
       seedBooksFromAssets = { seedBooksFromAssets.invoke() },
       hasPendingLegacyMigration = { PwsDatabaseProvider.hasPendingLegacyMigration(context) },
-      retryLegacyMigration = { PwsDatabaseProvider.runLegacyMigration(context, database(), countAttempt = false) },
+      retryLegacyMigration = { PwsDatabaseProvider.runLegacyMigration(context, countAttempt = false) },
       applyPendingRestore = applyPendingRestore,
     ),
   )
