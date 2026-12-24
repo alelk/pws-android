@@ -9,7 +9,7 @@ Automated coverage that this procedure complements:
 
 | What | Test |
 |---|---|
-| fork DB `pws.2.3.0.db` found, migrated, quarantined; partial → retry; give-up after 5 | `:data:db-android` `MigrateLegacyDatabaseFileTest` (fixture `test-db/v11-rustore-2.3.1`, built from the published 2.3.1 APK by `tools/make-rustore-fork-db-fixture.py`) |
+| fork DB `pws.2.3.0.db` found, migrated, quarantined at once; records of missing books wait in the pending restore; a file that cannot be read: give-up after 5 | `:data:db-android` `MigrateLegacyDatabaseFileTest` (fixture `test-db/v11-rustore-2.3.1`, built from the published 2.3.1 APK by `tools/make-rustore-fork-db-fixture.py`) |
 | migration strictly before seeding | `:app-compose` `LegacyMigrationGateTest` |
 | entitlement from golden fork files, file never modified | `:app-compose` `RuStoreCompatEntitlementRepositoryTest` (fixtures by `tools/make-legacy-entitlement-fixtures.py`) |
 | monotonic purchase sync | `PurchaseSyncServiceTest` |

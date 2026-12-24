@@ -67,7 +67,7 @@ Pending разрешается ровно один раз, в `MainActivity`:
 События: `screen_view`, `song_open`, `search` (только длина запроса + число результатов),
 `book_install`, `book_update`, `book_uninstall`, `book_import`, `onboarding_complete`,
 `paywall_shown`, `purchase`, `donation_prompt`, `premium_upsell_shown`, `entitlement_resolved`,
-`legacy_migration`.
+`legacy_migration`, `backup_restore`, `database_open`.
 
 RuStore (plan 2026-09-29):
 
@@ -78,13 +78,69 @@ RuStore (plan 2026-09-29):
 - `entitlement_resolved` — один раз за процесс: `kind` (`lifetime` / `subscription` / `expired` /
   `none` / `read_failed`), `source=legacy_rustore`. Без дат и идентификаторов покупок.
 - `legacy_migration` — перенос данных из старой БД: `source` (имя файла), `result`
-  (`complete` / `partial_retry` / `partial_gave_up` / `failed_retry` / `failed_gave_up`),
-  `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
+  (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле или не прочиталась
+  (`items_skipped` > 0), повтора нет;
+  `failed_retry` — файл не открылся, не прочитался вид записей, записи не удалось отложить или нет места на диске: в последних
+  двух случаях `attempt` = 0, попытка не считается; `failed_gave_up` — пятая засчитанная попытка тоже не удалась, или ни один из
+  пяти запусков не дошёл до конца: тогда файл уходит в карантин без шестого; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
+  `source` вида `legacy-migrated/pws.3.2.3.db` — база, возвращённая из карантина (K1: не открывалась нынешним ключом, открылась
+  старым; `failed_retry` у неё — повтор в следующей версии приложения),
+  `items_found`, `items_migrated`, `items_skipped`, `attempt`, `duration_ms`. Только числа. `items_skipped` — записи, которые не удалось
+  прочитать, за все запуски; в `items_found` они входят.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
-  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_settings_read_failed`,
-  `flavor_startup_failed`.
+  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_records_skipped` (в старой базе есть записи, которые не прочитались: `source` — имя файла, `kind` — вид записей, `items_skipped` — сколько; остальные перенесены), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
+  версий 1–3 — всегда), `legacy_settings_read_failed`,
+  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым).
+
+Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
+
+- `source`: `file` — пользователь выбрал файл; `cloud` — проход отложенного файла, то есть копия со старого телефона, записи базы
+  старой версии и то, что ручной импорт оставил ждать своих сборников;
+- `result`: `ok`; `skipped` — восстановлено, но часть записей пропущена; `refused` — отказ базы, не записано ничего; `unreadable` — файл
+  не разобрался или в нём не прочиталась ни одна запись; `failed` — другой сбой (нет места, не открылась база);
+- `items_found` = `items_migrated` + `items_skipped` + `items_pending`. Чисел нет у `refused`, `unreadable`, `failed`;
+- `items_skipped` — записи, которые не удалось прочитать, и записи, которых восстановление не нашло в базе, хотя номер песни в сборнике был.
+  Песни внутри тега не считаются: тег — одна запись;
+- `items_pending` — ждут своего сборника или его версии, в которой есть номер песни. Тег с песнями, которые есть, и с песнями, которых ещё
+  нет, — запись в обеих частях.
+
+Проходу было нечего применять → события нет. Отказ повторяется при каждом запуске, пока файл ждёт. Исключение: данные добавили к
+файлу, в котором не всё прочиталось, → `skipped` с `items_migrated = 0`.
+
+Non-fatal: `pending_restore_failed` (`stage`: `receive` — копия из облака не прочиталась, `accept` — не записалась, в обоих случаях
+система получает отказ; `prepare`, `apply` — сбой прохода, в том числе запись в базе не удалось сбросить на диск), `pending_restore_refused` (`stage` — раздел), `pending_restore_unreadable`,
+`backup_import_failed`, `backup_export_failed`, `backup_export_without_pending` (копия сделана из одной базы: отложенный файл не прочитался).
+
+Копия в облако, non-fatal: `cloud_copy_not_sent` — в выгрузке есть не всё, что ждёт (отложенный файл не прочитался целиком или лежит
+файл `unreadable-<N>`): в облаке остаётся прежняя копия. Повторяется при каждом копировании, пока такой файл есть.
+
+Страховочная копия (step 20.4), non-fatal: `safety_copy_failed` (не сделана выгрузка или не записался файл; прежний файл цел),
+`safety_copy_not_replaced` (в выгрузке есть не всё, что ждёт, причины те же: прежний файл оставлен), `safety_copy_unreadable` (файл
+копии не разобрался или часть записей пропущена).
+
+База не открылась (plan 2026-12-23, steps 20.3, 20.5) — событие `database_open`: при отказе, по одному на попытку, и по одному на каждое
+подтверждённое «Начать заново». При обычном удачном запуске события нет.
+
+- `result`: `failed` — база не открылась; `ok` — «Начать заново»: прежняя база отложена, новый ключ создан (не открылась и новая → рядом
+  ещё `failed`); `refused` — «Начать заново» не удалось, ничего не удалено;
+- `kind`: `no_space` — нет места; `key_unavailable` — ключ сейчас не читается или другая временная ошибка; `key_lost` — ключ потерян;
+  `unreadable` — файл не база, повреждён или Room отказал схеме;
+- `attempt` — который неудачный запуск подряд; считаются только запуски, где пользователь видел экран отказа. «Попробовать ещё раз» в том же
+  запуске число не меняет. У `ok` и `refused` `kind` и `attempt` — от отказа, на экране которого нажали кнопку.
+
+Рядом — non-fatal с классом ошибки, без сообщения: `database_open_failed`; `database_not_set_aside` (при `refused`); `safety_copy_not_read` (копия
+есть, но сейчас не читается: «Начать заново» не предложено).
 
 User properties: `flavor`, `bundle_variant`, `device_language`, `installed_books`.
+
+**Сообщения исключений не отправляются** — ни у пойманных ошибок, ни у падений: сообщение любой библиотеки может
+процитировать данные пользователя (парсер бэкапа цитирует текст песни). `Throwable.withoutMessages()`
+(`telemetry/WithoutMessages.kt`) заменяет сообщение на имя класса, копирует стек и причины (не глубже 8), отбрасывает
+`suppressed`; из сообщения SQLite остаётся только код (`code 787 SQLITE_CONSTRAINT_FOREIGNKEY`). Для пойманных ошибок
+функция вызывается в `recordError`, для падений — в `withCrashTransformer`. Поэтому в консоли класс любого исключения —
+`MessagelessThrowable`, а настоящий класс стоит в сообщении; читаемым в release его держит
+`-keepnames class * extends java.lang.Throwable`. Держат это `TelemetryCarriesNoMessageTest` (в том числе: метка `recordError` —
+всегда строковый литерал) и `WithoutMessagesTest`; отчёты настоящей SDK и release-сборка этим не проверены.
 
 Формулировки для пользователя — [`privacy-policy.md`](privacy-policy.md).
 
@@ -317,4 +373,4 @@ Event sent: screen_view with value {"screen":"HomeScreen"}
 
 ---
 
-Last reviewed: 2026-08-15
+Last reviewed: 2026-12-24 (user data safety, stage 23.1)

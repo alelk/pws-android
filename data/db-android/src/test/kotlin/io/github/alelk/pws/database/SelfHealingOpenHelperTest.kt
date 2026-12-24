@@ -11,23 +11,19 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import java.lang.reflect.Proxy
 
 /** A [SupportSQLiteDatabase] that answers nothing — the tests only ever compare identities. */
-private fun fakeDatabase(label: String): SupportSQLiteDatabase =
-  Proxy.newProxyInstance(
-    SupportSQLiteDatabase::class.java.classLoader,
-    arrayOf(SupportSQLiteDatabase::class.java)
-  ) { proxy, method, args ->
-    when (method.name) {
-      "toString" -> label
-      "hashCode" -> System.identityHashCode(proxy)
-      "equals" -> proxy === args?.firstOrNull()
-      else -> null
-    }
-  } as SupportSQLiteDatabase
+private fun fakeDatabase(label: String): SupportSQLiteDatabase = Proxy.newProxyInstance(
+  SupportSQLiteDatabase::class.java.classLoader,
+  arrayOf(SupportSQLiteDatabase::class.java),
+) { proxy, method, args ->
+  when (method.name) {
+    "toString" -> label
+    "hashCode" -> System.identityHashCode(proxy)
+    "equals" -> proxy === args?.firstOrNull()
+    else -> null
+  }
+} as SupportSQLiteDatabase
 
-private class FakeOpenHelper(
-  private val database: SupportSQLiteDatabase,
-  private val failure: Throwable? = null
-) : SupportSQLiteOpenHelper {
+private class FakeOpenHelper(private val database: SupportSQLiteDatabase, private val failure: Throwable? = null) : SupportSQLiteOpenHelper {
   var writeAheadLoggingEnabled: Boolean? = null
   var closed = false
 
@@ -44,90 +40,100 @@ private class FakeOpenHelper(
 }
 
 @RobolectricTest(sdk = [34, 37])
-class SelfHealingOpenHelperTest : FeatureSpec({
+class SelfHealingOpenHelperTest :
+  FeatureSpec({
 
-  beforeContainer { setupTimberForTest() }
+    beforeContainer { setupTimberForTest() }
 
-  feature("opening a healthy database") {
+    feature("opening a healthy database") {
 
-    scenario("returns the delegate database and never touches the file") {
-      val database = fakeDatabase("healthy")
-      var discardCalls = 0
-      val helper = SelfHealingOpenHelper(
-        newDelegate = { FakeOpenHelper(database) },
-        discardDatabase = { discardCalls++; true }
-      )
+      scenario("returns the delegate database and never touches the file") {
+        val database = fakeDatabase("healthy")
+        var discardCalls = 0
+        val helper = SelfHealingOpenHelper(
+          newDelegate = { FakeOpenHelper(database) },
+          discardDatabase = {
+            discardCalls++
+            true
+          },
+        )
 
-      helper.writableDatabase shouldBeSameInstanceAs database
-      discardCalls shouldBe 0
-    }
-  }
-
-  feature("opening a half-created database") {
-
-    scenario("discards the file, rebuilds the delegate and opens again") {
-      val database = fakeDatabase("recreated")
-      val delegates = mutableListOf<FakeOpenHelper>()
-      val helper = SelfHealingOpenHelper(
-        newDelegate = {
-          FakeOpenHelper(
-            database = database,
-            failure = if (delegates.isEmpty()) SQLiteException("vtable constructor failed: songs_fts") else null
-          ).also { delegates += it }
-        },
-        discardDatabase = { true }
-      )
-      helper.setWriteAheadLoggingEnabled(true)
-
-      helper.writableDatabase shouldBeSameInstanceAs database
-      delegates.size shouldBe 2
-      // the broken delegate is released before the file is deleted, the fresh one keeps WAL on
-      delegates[0].closed shouldBe true
-      delegates[1].writeAheadLoggingEnabled shouldBe true
+        helper.writableDatabase shouldBeSameInstanceAs database
+        discardCalls shouldBe 0
+      }
     }
 
-    scenario("retries after Room rejects the schema it found at version 0") {
-      val database = fakeDatabase("recreated")
-      var attempts = 0
-      val helper = SelfHealingOpenHelper(
-        newDelegate = {
-          attempts++
-          FakeOpenHelper(
-            database = database,
-            failure = if (attempts == 1) IllegalStateException("Pre-packaged database has an invalid schema") else null
-          )
-        },
-        discardDatabase = { true }
-      )
+    feature("opening a half-created database") {
 
-      helper.writableDatabase shouldBeSameInstanceAs database
-      attempts shouldBe 2
+      scenario("discards the file, rebuilds the delegate and opens again") {
+        val database = fakeDatabase("recreated")
+        val delegates = mutableListOf<FakeOpenHelper>()
+        val helper = SelfHealingOpenHelper(
+          newDelegate = {
+            FakeOpenHelper(
+              database = database,
+              failure = if (delegates.isEmpty()) SQLiteException("vtable constructor failed: songs_fts") else null,
+            ).also { delegates += it }
+          },
+          discardDatabase = { true },
+        )
+        helper.setWriteAheadLoggingEnabled(true)
+
+        helper.writableDatabase shouldBeSameInstanceAs database
+        delegates.size shouldBe 2
+        // the broken delegate is released before the file is deleted, the fresh one keeps WAL on
+        delegates[0].closed shouldBe true
+        delegates[1].writeAheadLoggingEnabled shouldBe true
+      }
+
+      scenario("retries after Room rejects the schema it found at version 0") {
+        val database = fakeDatabase("recreated")
+        var attempts = 0
+        val helper = SelfHealingOpenHelper(
+          newDelegate = {
+            attempts++
+            FakeOpenHelper(
+              database = database,
+              failure = if (attempts == 1) IllegalStateException("Pre-packaged database has an invalid schema") else null,
+            )
+          },
+          discardDatabase = { true },
+        )
+
+        helper.writableDatabase shouldBeSameInstanceAs database
+        attempts shouldBe 2
+      }
+
+      scenario("heals at most once — a failure that survives the fresh start is rethrown") {
+        var delegates = 0
+        val helper = SelfHealingOpenHelper(
+          newDelegate = {
+            delegates++
+            FakeOpenHelper(fakeDatabase("never"), SQLiteException("still broken"))
+          },
+          discardDatabase = { true },
+        )
+
+        shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "still broken"
+        shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "still broken"
+        delegates shouldBe 2
+      }
     }
 
-    scenario("heals at most once — a failure that survives the fresh start is rethrown") {
-      var delegates = 0
-      val helper = SelfHealingOpenHelper(
-        newDelegate = { delegates++; FakeOpenHelper(fakeDatabase("never"), SQLiteException("still broken")) },
-        discardDatabase = { true }
-      )
+    feature("opening a database that holds data") {
 
-      shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "still broken"
-      shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "still broken"
-      delegates shouldBe 2
+      scenario("rethrows without recreating the delegate when the file is kept") {
+        var delegates = 0
+        val helper = SelfHealingOpenHelper(
+          newDelegate = {
+            delegates++
+            FakeOpenHelper(fakeDatabase("never"), SQLiteException("file is not a database"))
+          },
+          discardDatabase = { false },
+        )
+
+        shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "file is not a database"
+        delegates shouldBe 1
+      }
     }
-  }
-
-  feature("opening a database that holds data") {
-
-    scenario("rethrows without recreating the delegate when the file is kept") {
-      var delegates = 0
-      val helper = SelfHealingOpenHelper(
-        newDelegate = { delegates++; FakeOpenHelper(fakeDatabase("never"), SQLiteException("file is not a database")) },
-        discardDatabase = { false }
-      )
-
-      shouldThrow<SQLiteException> { helper.writableDatabase }.message shouldBe "file is not a database"
-      delegates shouldBe 1
-    }
-  }
-})
+  })

@@ -13,25 +13,20 @@ import timber.log.Timber
  * yet — see [discardHalfCreatedDatabase] — and only once per helper, so a failure that survives the
  * fresh start still surfaces.
  */
-internal class SelfHealingOpenHelperFactory(
-  private val delegate: SupportSQLiteOpenHelper.Factory,
-  private val passphrase: ByteArray
-) : SupportSQLiteOpenHelper.Factory {
+internal class SelfHealingOpenHelperFactory(private val delegate: SupportSQLiteOpenHelper.Factory, private val passphrase: ByteArray) :
+  SupportSQLiteOpenHelper.Factory {
 
-  override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
-    SelfHealingOpenHelper(
-      newDelegate = { delegate.create(configuration) },
-      discardDatabase = {
-        val name = configuration.name
-        name != null && discardHalfCreatedDatabase(configuration.context.getDatabasePath(name), passphrase)
-      }
-    )
+  override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper = SelfHealingOpenHelper(
+    newDelegate = { delegate.create(configuration) },
+    discardDatabase = {
+      val name = configuration.name
+      name != null && discardHalfCreatedDatabase(configuration.context.getDatabasePath(name), passphrase)
+    },
+  )
 }
 
-internal class SelfHealingOpenHelper(
-  private val newDelegate: () -> SupportSQLiteOpenHelper,
-  private val discardDatabase: () -> Boolean
-) : SupportSQLiteOpenHelper {
+internal class SelfHealingOpenHelper(private val newDelegate: () -> SupportSQLiteOpenHelper, private val discardDatabase: () -> Boolean) :
+  SupportSQLiteOpenHelper {
 
   private var delegate: SupportSQLiteOpenHelper = newDelegate()
   private var writeAheadLoggingEnabled: Boolean? = null
@@ -50,21 +45,17 @@ internal class SelfHealingOpenHelper(
 
   override fun close() = delegate.close()
 
-  private fun open(openDatabase: (SupportSQLiteOpenHelper) -> SupportSQLiteDatabase): SupportSQLiteDatabase =
-    try {
-      openDatabase(delegate)
-    } catch (e: SQLiteException) {
-      // The database file itself is broken (e.g. `vtable constructor failed: songs_fts`).
-      retryOnFreshDatabase(e, openDatabase)
-    } catch (e: IllegalStateException) {
-      // Room rejected the schema it found at version 0 ("Pre-packaged database has an invalid schema").
-      retryOnFreshDatabase(e, openDatabase)
-    }
+  private fun open(openDatabase: (SupportSQLiteOpenHelper) -> SupportSQLiteDatabase): SupportSQLiteDatabase = try {
+    openDatabase(delegate)
+  } catch (e: SQLiteException) {
+    // The database file itself is broken (e.g. `vtable constructor failed: songs_fts`).
+    retryOnFreshDatabase(e, openDatabase)
+  } catch (e: IllegalStateException) {
+    // Room rejected the schema it found at version 0 ("Pre-packaged database has an invalid schema").
+    retryOnFreshDatabase(e, openDatabase)
+  }
 
-  private fun retryOnFreshDatabase(
-    error: Throwable,
-    openDatabase: (SupportSQLiteOpenHelper) -> SupportSQLiteDatabase
-  ): SupportSQLiteDatabase {
+  private fun retryOnFreshDatabase(error: Throwable, openDatabase: (SupportSQLiteOpenHelper) -> SupportSQLiteDatabase): SupportSQLiteDatabase {
     if (healed) throw error
     healed = true
     Timber.e(error, "failed to open database: ${error.message}")

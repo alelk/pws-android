@@ -14,8 +14,7 @@ plugins {
 val localProps = Properties().also { props ->
   rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
 }
-fun localOrEnv(propKey: String, envKey: String): String? =
-  localProps.getProperty(propKey) ?: System.getenv(envKey)
+fun localOrEnv(propKey: String, envKey: String): String? = localProps.getProperty(propKey) ?: System.getenv(envKey)
 
 // Public debug key — safe to embed in source.
 // Generated once for the debug dataset; corresponds to -debug*.dbz.enc files.
@@ -39,14 +38,11 @@ android {
   namespace = "io.github.alelk.pws.database"
 
   defaultConfig {
-    buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database\"")
-    resValue("string", "db_authority", "com.alelk.pws.database")
     buildConfigField("boolean", "DB_ENCRYPTED", "true")
   }
 
   buildFeatures {
     buildConfig = true
-    resValues = true
   }
 
   lint {
@@ -60,18 +56,12 @@ android {
     }
     create("uk") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "com.alelk.pws.database.uk")
-      buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database.uk\"")
     }
     create("full") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "com.alelk.pws.database.full")
-      buildConfigField("String", "DB_AUTHORITY", "\"com.alelk.pws.database.full\"")
     }
     create("rustore") {
       dimension = "contentLevel"
-      resValue("string", "db_authority", "io.github.alelk.pws.database")
-      buildConfigField("String", "DB_AUTHORITY", "\"io.github.alelk.pws.database\"")
     }
   }
 

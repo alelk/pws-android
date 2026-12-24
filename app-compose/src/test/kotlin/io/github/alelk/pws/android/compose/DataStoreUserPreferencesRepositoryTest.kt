@@ -133,14 +133,13 @@ private suspend fun Context.rawWrite(key: String, value: Any) {
   }
 }
 
-private suspend fun Context.rawRead(key: String): Any? =
-  appSettingsDataStore()
-    .data
-    .first()
-    .asMap()
-    .entries
-    .firstOrNull { it.key.name == key }
-    ?.value
+private suspend fun Context.rawRead(key: String): Any? = appSettingsDataStore()
+  .data
+  .first()
+  .asMap()
+  .entries
+  .firstOrNull { it.key.name == key }
+  ?.value
 
 /** A non-default value stored under the old key and how the repository exposes it. */
 private class OldWrite(

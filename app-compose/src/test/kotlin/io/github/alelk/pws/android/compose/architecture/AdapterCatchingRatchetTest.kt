@@ -12,13 +12,15 @@ import java.io.File
  * first. A bare `runCatching` / `recoverCatching` / `mapCatching` / `Either.catch` / `catch (…: Exception|Throwable)` /
  * `.catch {` / `catch (_:` turns a cancelled operation into an error state, a toast and a telemetry failure. The
  * places are a closed map `file → (lines, category: reason)` compared by EXACT equality; step 11.2 shrank it to the
- * module helpers (`catchingFailure` of app-compose and of content-delivery) and the categories "Android lifecycle",
- * "telemetry", "RuStore SDK boundary", "library contract", "other", each rethrowing cancellation. The same regex runs
+ * module helpers (`catchingFailure` of app-compose and of content-delivery) and the categories "telemetry",
+ * "RuStore SDK boundary", "library contract", "other", each rethrowing cancellation. The same regex runs
  * over pws-core adapters (`:domain` jvmTest `AdapterCatchingRatchetTest`).
  *
  * Scope (inventory 10.1 §2): `data/content-delivery/src/main` and every non-test source set of `app-compose`
  * (`main`, flavors, flavor × build type); comments stripped. Pure JVM — no Robolectric.
- * Floor: 21 lines in 11 files after 11.2 (was 28 lines in 14 files on 2026-12-22: app-compose 22, content-delivery 6).
+ * Floor: 17 lines in 8 files after 21.3 of plan 2026-12-23 (`AndroidAppStartupTasks` has nothing left to catch); 18 lines in
+ * 9 files after 20.3 of the same plan (the startup went over to `catchingFailure`); 19 lines in
+ * 10 files after 17.1 (`PwsBackupAgent` did); 21 lines in 11 files after 11.2; 28 lines in 14 files on 2026-12-22.
  *
  * See it red: add `val x = runCatching { 1 }` to any file of `app-compose/src/main` and run
  * `./gradlew :app-compose:testRuDebugUnitTest --tests '*AdapterCatchingRatchetTest'`, then revert.
@@ -31,7 +33,7 @@ class AdapterCatchingRatchetTest :
       file.code.lines().filter { CATCHING.containsMatchIn(it) }.map { file.relativePath to it.trim() }
     }
 
-    test("L6 guard: every source set is scanned and today's places are found (floor 21 lines)") {
+    test("L6 guard: every source set is scanned and today's places are found (floor 17 lines)") {
       println("L6 android: sourceSets=$dirs files=${sources.size} lines=${hits.size}")
       REQUIRED_SOURCE_SETS.forEach {
         withClue("source set $it scanned") { (it in dirs) shouldBe true }
@@ -57,7 +59,7 @@ class AdapterCatchingRatchetTest :
     }
   })
 
-private const val MIN_LINES = 21
+private const val MIN_LINES = 17
 
 private val REQUIRED_SOURCE_SETS = listOf("main", "rustore", "ru", "uk", "full").map { "app-compose/src/$it" }
 
@@ -84,7 +86,6 @@ private const val APP = "app-compose/src/main/kotlin/io/github/alelk/pws/android
 private const val RUSTORE = "app-compose/src/rustore/kotlin/io/github/alelk/pws/android/compose"
 private const val CD = "data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery"
 
-private const val LIFECYCLE = "Android lifecycle"
 private const val TELEMETRY = "telemetry"
 private const val SDK = "RuStore SDK boundary"
 private const val PORT = "port"
@@ -94,18 +95,12 @@ private const val RETHROWN = "catch CancellationException { throw } comes first"
 
 /**
  * Only shrinks. `file -> (matching lines, "category: reason")`; adding an entry is an orchestrator decision.
- * After 11.2 (DR6) it is the two module helpers plus the places of the categories "Android lifecycle", "telemetry",
- * "RuStore SDK boundary", "library contract", "other" — each that wraps a suspend call rethrows cancellation first.
+ * After 11.2 (DR6) it is the two module helpers plus the places of the categories "telemetry", "RuStore SDK boundary",
+ * "library contract", "other" — each that wraps a suspend call rethrows cancellation first.
  */
 private val KNOWN_ANDROID_CATCHING: Map<String, Pair<Int, String>> = mapOf(
   "$APP/CatchingFailure.kt" to
     (1 to "$PORT: module helper catchingFailure ($RETHROWN, then Exception -> Result.failure); backup/bundle ops"),
-  "$APP/AndroidAppStartupTasks.kt" to
-    (1 to "$LIFECYCLE: retryLegacyMigration -> telemetry non-fatal; $RETHROWN"),
-  "$APP/PwsBackupAgent.kt" to
-    (2 to "$LIFECYCLE: backup file parse (not suspend); restoreBackup (rethrows CancellationException in onFailure)"),
-  "$APP/PwsComposeApplication.kt" to
-    (1 to "$LIFECYCLE: flavorStartupTasks -> telemetry non-fatal; $RETHROWN"),
   "$APP/telemetry/AppMetricaTelemetry.kt" to
     (2 to "$TELEMETRY: SDK activation (Throwable: must not stop the app); setDataSendingEnabled (not suspend)"),
   "$RUSTORE/payment/LegacyRuStoreEntitlementStore.kt" to

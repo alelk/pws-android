@@ -3,6 +3,8 @@ package io.github.alelk.pws.android.compose.platform
 import android.content.Context
 import android.net.Uri
 import io.github.alelk.pws.android.compose.BackupManager
+import io.github.alelk.pws.android.compose.ImportedBackup
+import io.github.alelk.pws.android.compose.PendingRestore
 import io.github.alelk.pws.android.compose.R
 import io.github.alelk.pws.android.compose.catchingFailure
 import io.github.alelk.pws.domain.telemetry.Telemetry
@@ -34,29 +36,28 @@ class BackupFileActions internal constructor(
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
-  constructor(
+  internal constructor(
     context: Context,
     backupManager: BackupManager,
-    backupService: BackupService,
+    pendingRestore: PendingRestore,
     telemetry: Telemetry,
     toaster: ShellToaster = AndroidShellToaster(context),
   ) : this(
     cacheDir = context.cacheDir,
     streams = ContentStreams(
       openInput = { context.contentResolver.openInputStream(it) },
-      openOutput = { context.contentResolver.openOutputStream(it) },
+      // "t" cuts an existing file: without it the end of a longer old one stays behind the new text.
+      openOutput = { context.contentResolver.openOutputStream(it, "wt") },
     ),
     operations = Operations(
       exportText = {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val backup = backupManager.exportBackup("${info.packageName}/${info.versionName}")
-        withContext(Dispatchers.IO) { backupService.writeAsString(backup) }
+        // Both read or write the pending file and parse YAML: never on the caller's (main) thread.
+        withContext(Dispatchers.IO) {
+          BackupService().writeAsString(backupManager.exportBackup("${info.packageName}/${info.versionName}"))
+        }
       },
-      restoreFromText = { text ->
-        // Parsing a large backup is CPU work: never on the caller's (main) thread.
-        val backup = withContext(Dispatchers.IO) { backupService.readFromString(text) }
-        backupManager.restoreBackup(backup)
-      },
+      importText = { text -> withContext(Dispatchers.IO) { pendingRestore.import(text) } },
     ),
     telemetry = telemetry,
     toaster = toaster,
@@ -65,7 +66,7 @@ class BackupFileActions internal constructor(
   /** Opens streams of the document the user picked. */
   internal class ContentStreams(val openInput: (Uri) -> InputStream?, val openOutput: (Uri) -> OutputStream?)
 
-  internal class Operations(val exportText: suspend () -> String, val restoreFromText: suspend (String) -> Unit)
+  internal class Operations(val exportText: suspend () -> String, val importText: suspend (String) -> ImportedBackup)
 
   /** [tempFileName] is what to hand back to [completeExport]; [suggestedFileName] goes to the picker. */
   class ExportRequest(val tempFileName: String, val suggestedFileName: String)
@@ -103,14 +104,20 @@ class BackupFileActions internal constructor(
     }
   }
 
-  suspend fun import(uri: Uri) {
+  suspend fun import(uri: Uri) = importFrom { streams.openInput(uri) }
+
+  /** [import] without the [Uri], which does not exist on a plain JVM. */
+  internal suspend fun importFrom(open: () -> InputStream?) {
     catchingFailure {
       val text = withContext(ioDispatcher) {
-        streams.openInput(uri)?.bufferedReader()?.use { it.readText() } ?: error("File cannot be read")
+        open()?.bufferedReader()?.use { it.readText() } ?: error("File cannot be read")
       }
-      operations.restoreFromText(text)
+      operations.importText(text)
     }.onSuccess {
-      toaster.show(R.string.backup_import_done)
+      // Both may be true, and neither may be kept from the user: two messages, one after the other.
+      if (it.unread > 0) toaster.showCount(R.plurals.backup_import_done_unread, it.unread)
+      if (it.isWaiting) toaster.showLong(R.string.backup_import_done_waiting)
+      if (it.unread == 0 && !it.isWaiting) toaster.show(R.string.backup_import_done)
     }.onFailure {
       telemetry.recordError(it, "backup_import_failed")
       toaster.show(R.string.backup_import_failed)

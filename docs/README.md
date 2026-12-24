@@ -8,7 +8,7 @@ Documentation index. Agents should start with the root [`AGENTS.md`](../AGENTS.m
 |-----------------------------------------------|--------------------------------------------------------------------------|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md)          | Android-side layering, host responsibilities, composite build, ExternalActions, DataStore flow |
 | [`MODULES.md`](MODULES.md)                    | Local modules + composite dependencies from `pws-core`, dependency direction, code locations |
-| [`data-security.md`](data-security.md)        | Two-layer protection: asset encryption (`.dbz.enc`/`BuildConfig`) + SQLCipher + Keystore |
+| [`data-security.md`](data-security.md)        | Encrypted book bundles, SQLCipher database, where its password lives    |
 | [`release-workflow.md`](release-workflow.md)  | Signing, GitHub Actions release build, RuStore / Play artifacts          |
 | [`monitoring.md`](monitoring.md)              | Telemetry architecture, AppMetrica setup, alerts, mapping upload, release checklist |
 | [`privacy-policy.md`](privacy-policy.md)      | User-facing privacy policy — source of truth for Play Data Safety / RuStore declarations |

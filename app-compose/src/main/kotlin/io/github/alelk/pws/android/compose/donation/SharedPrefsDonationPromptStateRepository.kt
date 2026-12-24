@@ -15,9 +15,9 @@ private const val KEY_DISMISSED_COUNT = "donation_dismissed_count"
  * Stores three scalar values — no schema, no migration needed.
  * Instantiate with a dedicated preferences file: `"pws_donation"`.
  */
-class SharedPrefsDonationPromptStateRepository(
-  private val prefs: SharedPreferences,
-) : DonationPromptStateReadRepository, DonationPromptStateWriteRepository {
+class SharedPrefsDonationPromptStateRepository(private val prefs: SharedPreferences) :
+  DonationPromptStateReadRepository,
+  DonationPromptStateWriteRepository {
 
   override suspend fun get(): DonationPromptState = DonationPromptState(
     suppressUntilViewCount = prefs.getLong(KEY_SUPPRESS_UNTIL, 0L),
@@ -33,4 +33,3 @@ class SharedPrefsDonationPromptStateRepository(
       .apply()
   }
 }
-

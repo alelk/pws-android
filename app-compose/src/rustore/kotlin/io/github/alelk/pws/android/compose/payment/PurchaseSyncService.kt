@@ -23,10 +23,7 @@ import kotlin.time.Instant
  *
  * Refunds therefore do not revoke access automatically — a deliberate choice (plan §4.3).
  */
-class PurchaseSyncService(
-  private val store: LegacyRuStoreEntitlementStore,
-  private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
-) {
+class PurchaseSyncService(private val store: LegacyRuStoreEntitlementStore, private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() }) {
 
   /** Grants or extends the entitlement derived from [purchases]; never lowers it. */
   suspend fun sync(purchases: List<ActivePurchase>) {
@@ -52,6 +49,5 @@ class PurchaseSyncService(
   }
 
   /** The expiry day in the device time zone — the fork stored it the same way. */
-  private fun Date.toLocalDate(): LocalDate =
-    Instant.fromEpochMilliseconds(time).toLocalDateTime(timeZone()).date
+  private fun Date.toLocalDate(): LocalDate = Instant.fromEpochMilliseconds(time).toLocalDateTime(timeZone()).date
 }

@@ -22,6 +22,8 @@ complexity:
     thresholdInInterfaces: 15
 
 style:
+  MaxLineLength:
+    maxLineLength: 160      # same limit as max_line_length in .editorconfig (ktlint)
   MagicNumber:
     active: false            # domain value classes handle this
   ReturnCount:

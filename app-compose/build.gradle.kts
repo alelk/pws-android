@@ -23,8 +23,7 @@ val catalogCloudflare = "https://pws-catalog.pages.dev/v$catalogMajor"
 val catalogYandex = "https://pws-catalog.storage.yandexcloud.net/v$catalogMajor"
 
 // Catalog mirrors for a bundle variant (release|debug), in fallback order.
-fun catalogUrlsFor(variant: String): List<String> =
-  listOf(catalogGhPages, catalogCloudflare, catalogYandex).map { "$it/books-catalog-$variant.json" }
+fun catalogUrlsFor(variant: String): List<String> = listOf(catalogGhPages, catalogCloudflare, catalogYandex).map { "$it/books-catalog-$variant.json" }
 
 fun catalogUrl(variant: String) = catalogUrlsFor(variant).joinToString(",")
 
@@ -50,7 +49,7 @@ val appMetricaApiKey: String =
 if (appMetricaApiKey.isBlank()) {
   logger.lifecycle(
     "AppMetrica: no API key (env APPMETRICA_API_KEY / local.properties appmetrica.apiKey) — " +
-      "this build ships WITHOUT telemetry (NoOpTelemetry). See docs/monitoring.md."
+      "this build ships WITHOUT telemetry (NoOpTelemetry). See docs/monitoring.md.",
   )
 }
 
@@ -64,7 +63,7 @@ val rustorePurchasesEnabled: Boolean =
   (project.findProperty("pws.rustore.purchasesEnabled") as String?)?.toBoolean() ?: false
 logger.lifecycle(
   "RuStore purchases: ${if (rustorePurchasesEnabled) "ENABLED (PremiumSales)" else "disabled (PremiumComingSoon)"}" +
-    " — Gradle property pws.rustore.purchasesEnabled"
+    " — Gradle property pws.rustore.purchasesEnabled",
 )
 
 // Books preloaded straight into the APK for specific flavors. For each listed flavor the
@@ -88,7 +87,7 @@ val seedBooksByFlavor: Map<String, List<String>> =
       "PV800",
       "YunostIisusu",
       "DerjisHrista",
-      "PesnHvaly"
+      "PesnHvaly",
     ),
   )
 
@@ -124,7 +123,6 @@ android {
     applicationId = "com.alelk.pws.pwapp"
     versionCode = rootProject.extra["versionCode"] as Int
     versionName = "${rootProject.extra["versionName"]}-${rootProject.extra["versionNameSuffix"]}"
-    resValue("string", "db_authority", "com.alelk.pws.database")
     buildConfigField("String", "APPMETRICA_API_KEY", "\"$appMetricaApiKey\"")
     // Store purchases (paywall + payment SDK). Only the rustore flavor can turn this on.
     buildConfigField("boolean", "PURCHASES_ENABLED", "false")
@@ -140,19 +138,16 @@ android {
       dimension = "contentLevel"
       applicationIdSuffix = ".full"
       versionNameSuffix = "-full"
-      resValue("string", "db_authority", "com.alelk.pws.database.full")
     }
     create("uk") {
       dimension = "contentLevel"
       applicationIdSuffix = ".uk"
       versionNameSuffix = "-uk"
-      resValue("string", "db_authority", "com.alelk.pws.database.uk")
     }
     create("rustore") {
       dimension = "contentLevel"
       applicationId = RustoreInvariants.APPLICATION_ID
       versionNameSuffix = "-rustore"
-      resValue("string", "db_authority", RustoreInvariants.DB_AUTHORITY)
       buildConfigField("boolean", "PURCHASES_ENABLED", "$rustorePurchasesEnabled")
       // Платёжный SDK RuStore живёт только в этом флейворе — и его keep-правила тоже.
       // Флейворы ru/uk/full не должны платить размером за чужие правила.
@@ -241,9 +236,6 @@ androidComponents {
         applicationId.set(variant.applicationId)
         versionCode.set(variant.outputs.single().versionCode.map { it })
         minSdk.set(variant.minSdk.apiLevel)
-        dbAuthority.set(
-          variant.resValues.getting(variant.makeResValueKey("string", "db_authority")).map { it.value },
-        )
       }
       tasks.matching { it.name == "preRustoreReleaseBuild" }.configureEach { dependsOn(guard) }
     }
@@ -288,6 +280,21 @@ androidComponents {
       variant.sources.assets?.addGeneratedSourceDirectory(seedTask) { it.outputDir }
     }
   }
+}
+
+// AgentsFactsTest and BackupRulesTest read these files: without declaring them, a change of one alone leaves the unit tests up to date.
+tasks.withType<Test>().configureEach {
+  inputs.files(
+    rootProject.file("docs/data-security.md"),
+    file("src/main/res/xml/backup_rules.xml"),
+    file("src/main/res/xml/data_extraction_rules.xml"),
+  ).withPropertyName("backupRules").withPathSensitivity(PathSensitivity.RELATIVE)
+  inputs.files(
+    rootProject.file("AGENTS.md"),
+    rootProject.file("CLAUDE.md"),
+    rootProject.file("docs/MODULES.md"),
+    file("build.gradle.kts"),
+  ).withPropertyName("agentsFacts").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {

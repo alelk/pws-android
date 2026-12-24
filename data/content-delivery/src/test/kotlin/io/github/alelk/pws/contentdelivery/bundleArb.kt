@@ -36,10 +36,8 @@ import kotlinx.datetime.LocalDateTime
  * so tests can pin the fields under test (`Arb.constant(...)`) and randomise the rest.
  */
 
-fun Arb.Companion.portableSongNumber(
-  bookId: Arb<BookId> = Arb.bookId().removeEdgecases(),
-  number: Arb<Int> = Arb.int(1..5000),
-): Arb<SongNumber> = arbitrary { SongNumber(bookId.bind(), number.bind()) }
+fun Arb.Companion.portableSongNumber(bookId: Arb<BookId> = Arb.bookId().removeEdgecases(), number: Arb<Int> = Arb.int(1..5000)): Arb<SongNumber> =
+  arbitrary { SongNumber(bookId.bind(), number.bind()) }
 
 fun Arb.Companion.portableBook(
   id: Arb<BookId> = Arb.bookId().removeEdgecases(),

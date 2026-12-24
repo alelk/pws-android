@@ -3,8 +3,28 @@
   <string name="backup_saved">Kopia zapasowa zapisana</string>
   <string name="backup_export_failed">Nie udało się wyeksportować</string>
   <string name="backup_import_done">Import zakończony</string>
+  <string name="backup_import_done_waiting">Import zakończony. Część danych czeka: pojawi się, gdy jej śpiewniki zostaną zainstalowane lub zaktualizowane</string>
+  <plurals name="backup_import_done_unread">
+    <item quantity="one">Import zakończony, ale nie udało się odczytać %1$d wpisu</item>
+    <item quantity="few">Import zakończony, ale nie udało się odczytać %1$d wpisów</item>
+    <item quantity="many">Import zakończony, ale nie udało się odczytać %1$d wpisów</item>
+    <item quantity="other">Import zakończony, ale nie udało się odczytać %1$d wpisu</item>
+  </plurals>
   <string name="backup_import_failed">Nie udało się zaimportować</string>
   <string name="bundle_imported">Zbiór zaimportowany</string>
   <string name="bundle_import_failed">Nie udało się zaimportować zbioru</string>
   <string name="no_app_to_open_link">Nie znaleziono aplikacji do otwarcia</string>
+  <string name="database_open_failed">Nie udało się otworzyć danych</string>
+  <string name="database_open_try_again">Spróbuj ponownie</string>
+  <string name="database_no_space">W telefonie skończyło się miejsce. Zwolnij miejsce i spróbuj ponownie.</string>
+  <string name="database_temporary_failure">To może być chwilowe. Uruchom telefon ponownie i otwórz aplikację jeszcze raz. Twoje dane nadal są w telefonie.</string>
+  <string name="database_unreadable">Danych tej instalacji nie da się już otworzyć.</string>
+  <string name="database_copy_found">W telefonie jest kopia Twoich danych z dnia %1$s. Jeśli zaczniesz od nowa, wrócą z niej ulubione, historia, kategorie i edytowane pieśni, gdy ponownie zainstalujesz śpiewniki.</string>
+  <string name="database_copy_missing">W telefonie nie ma kopii Twoich danych. Jeśli włączona jest kopia zapasowa w Google, odinstaluj aplikację i zainstaluj ją ponownie: dane mogą stamtąd wrócić. Jeśli nie jest włączona, nie odinstalowuj aplikacji: dane zostaną usunięte na zawsze. Jeśli zaczniesz od nowa, aplikacja otworzy się bez Twoich danych.</string>
+  <string name="database_start_afresh">Zacznij od nowa</string>
+  <string name="database_start_afresh_title">Zacząć od nowa?</string>
+  <string name="database_start_afresh_with_copy">Aplikacja otworzy się pusta, a śpiewniki trzeba będzie zainstalować ponownie. Z kopii z dnia %1$s wrócą ulubione, historia, kategorie i edytowane pieśni. Dane, które się nie otwierają, nie zostaną usunięte.</string>
+  <string name="database_start_afresh_without_copy">Aplikacja otworzy się bez ulubionych, historii, kategorii i edytowanych pieśni. Dane, które się nie otwierają, nie zostaną usunięte, ale aplikacja ich nie pokaże. Kopia w Google, jeśli istnieje, zostanie zastąpiona nowymi danymi.</string>
+  <string name="database_start_afresh_cancel">Anuluj</string>
+  <string name="database_start_afresh_failed">Nie udało się zacząć od nowa. Dane nie zostały usunięte. Zwolnij miejsce lub uruchom telefon ponownie i spróbuj jeszcze raz.</string>
 </resources>

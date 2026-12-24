@@ -2,7 +2,7 @@
 
 **Приложение:** P&W Songs (Песнь Возрождения / Псалмоспіви) — Android
 **Разработчик:** Alex Elkin · alelkdev@gmail.com
-**Действует с:** 2026-08-07 · **Последнее обновление:** 2026-08-15
+**Действует с:** 2026-08-07 · **Последнее обновление:** 2026-12-24
 
 > Этот документ — единственный источник правды для формулировок в Google Play Data Safety и в
 > карточке RuStore. Любое изменение здесь должно быть отражено в декларациях магазинов (и наоборот),
@@ -14,7 +14,7 @@
 
 ### 1. Что приложение НЕ собирает
 
-Приложение **никогда** не передаёт и не хранит на серверах:
+Приложение **никогда** не передаёт разработчику или в аналитику и не хранит на серверах разработчика:
 
 - тексты песен и ваши правки песен;
 - избранное, историю просмотров, теги и заметки;
@@ -22,9 +22,16 @@
 - имя, email, телефон, адрес, контакты, геолокацию, рекламные идентификаторы;
 - содержимое файлов резервных копий.
 
-Весь пользовательский контент остаётся **только на вашем устройстве** (зашифрованная база данных) и
-попадает во внешний мир исключительно тогда, когда вы сами делаете экспорт резервной копии или
-делитесь песней.
+Ваши данные хранятся **на вашем устройстве**: в зашифрованной базе данных и в копиях (файлы YAML) в
+закрытой папке приложения, которые приложение не шифрует, — страховочной копии и копии, ожидающей
+установки своих сборников. С устройства они уходят так:
+
+- если на телефоне включено резервное копирование Android, копия ваших данных (избранное, история,
+  теги, правки песен, порядок сборников, тема) отправляется в облачную копию Android — обычно в вашу
+  учётную запись Google;
+- при переносе данных на новый телефон средствами Android незашифрованные приложением копии могут
+  перейти на него (зашифрованная база не переносится);
+- когда вы сами экспортируете резервную копию или делитесь песней.
 
 ### 2. Что приложение собирает
 
@@ -34,7 +41,7 @@
 |---|---|---|
 | Отчёты о сбоях | стек вызовов падения, ANR (зависание), пойманные («не фатальные») ошибки | быстро находить и исправлять баги |
 | Технические данные устройства | модель, версия Android, язык интерфейса, версия приложения, вариант сборки (`ru`/`uk`/`full`/`rustore`) | понять, на каких устройствах и версиях воспроизводится проблема |
-| Продуктовые события | факт открытия экрана, открытия песни, выполнения поиска (**только длина запроса и число результатов**), установки/обновления/удаления сборника, завершения первого запуска, показа пейволла и результата покупки | понимать, какие функции нужны пользователям |
+| Продуктовые события | факт открытия экрана, открытия песни, выполнения поиска (**только длина запроса и число результатов**), установки/обновления/удаления сборника, завершения первого запуска, показа пейволла и результата покупки, восстановления из резервной копии (**только числа записей** и откуда копия), отказа при открытии базы данных и «начать заново» (причина, исход и номер запуска) | понимать, какие функции нужны пользователям |
 | Идентификаторы установки | обезличенный идентификатор устройства/установки, IP-адрес при передаче | связать события одной установки; техническая необходимость передачи данных |
 
 Идентификатор установки и IP делают эти данные **псевдонимными персональными данными**, а не
@@ -104,10 +111,20 @@ crash-репортинга по нашему поручению. Первичн�
 
 ### 1. What the app does NOT collect
 
-The app **never** transmits or stores on any server: song texts and your edits, favourites, view
-history, tags, notes, search query text, your name, email, phone number, address, contacts,
-location, advertising identifiers, or the contents of backup files. All user content stays **on your
-device** (encrypted database) and leaves it only when you explicitly export a backup or share a song.
+The app **never** transmits to the developer or to analytics, and never stores on the developer's
+servers: song texts and your edits, favourites, view history, tags, notes, search query text, your
+name, email, phone number, address, contacts, location, advertising identifiers, or the contents of
+backup files.
+
+Your data is kept **on your device**: in an encrypted database, and in copies (YAML files) in the
+app's private folder that the app does not encrypt — a safety copy, and a copy that waits for its
+songbooks to be installed. It leaves the device in these ways:
+
+- if Android backup is turned on, a copy of your data (favourites, history, tags, song edits,
+  songbook order, theme) goes to the Android cloud backup — usually in your Google account;
+- when you move to a new phone with Android's data transfer, the copies that the app does not
+  encrypt may move with it (the encrypted database does not);
+- when you export a backup or share a song yourself.
 
 ### 2. What the app collects
 
@@ -116,7 +133,9 @@ device** (encrypted database) and leaves it only when you explicitly export a ba
   (`ru`/`uk`/`full`/`rustore`).
 - **Product events** — screen views, song opened, search performed (**query length and result count
   only, never the query text**), songbook installed/updated/removed, first-launch onboarding
-  completed, paywall or "Pro — coming soon" message shown (which feature), purchase outcome, the kind
+  completed, restore from a backup (record counts and where the copy came from only), failure to open
+  the app's database and "start afresh" (reason, outcome and attempt number), paywall or "Pro — coming soon" message shown (which
+  feature), purchase outcome, the kind
   of Pro status found on the device (e.g. "lifetime", "none" — no dates or purchase ids), and counts
   of records carried over from a previous app version's database (numbers only, never the records).
 - **Installation identifiers** — a pseudonymous device/installation id, and the IP address inherent
@@ -159,4 +178,4 @@ Debug builds send nothing by default.
 
 ---
 
-Last reviewed: 2026-08-15
+Last reviewed: 2026-12-24

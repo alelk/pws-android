@@ -43,7 +43,6 @@ internal fun legacyPreferencesFile(fixture: String): File {
 
 internal fun fileDataStore(file: File): DataStore<Preferences> = PreferenceDataStoreFactory.create(produceFile = { file })
 
-internal fun File.sha256(): String =
-  MessageDigest.getInstance("SHA-256").digest(readBytes()).joinToString("") { "%02x".format(it) }
+internal fun File.sha256(): String = MessageDigest.getInstance("SHA-256").digest(readBytes()).joinToString("") { "%02x".format(it) }
 
 internal object LegacyEntitlementFixtures

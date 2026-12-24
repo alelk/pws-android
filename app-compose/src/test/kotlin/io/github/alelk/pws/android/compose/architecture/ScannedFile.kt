@@ -58,6 +58,12 @@ internal fun scanFiles(vararg dirs: String, extensions: Set<String> = setOf("kt"
   return files
 }
 
+/** Not in a test source set (`test*`, `androidTest*`, `commonTest*`). */
+internal fun ScannedFile.isProduction(): Boolean {
+  val sourceSet = relativePath.substringAfter("/src/", "").substringBefore('/')
+  return listOf("test", "androidTest", "commonTest").none { sourceSet.startsWith(it) }
+}
+
 /** A rule predicate over one scanned file. */
 internal typealias Hit = (ScannedFile) -> Boolean
 

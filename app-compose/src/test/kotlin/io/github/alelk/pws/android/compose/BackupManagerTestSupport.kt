@@ -16,7 +16,7 @@ import io.github.alelk.pws.portable.backup.RestoreBackupUseCase
 
 /**
  * [BackupManager] over the production repositories of [db] and the settings [dataStore], wired as the app's Koin
- * modules wire it (repoRoomModule + databaseModule).
+ * modules wire it (repoRoomModule + databaseModule), without a pending file.
  */
 fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupManager {
   val tx = RoomTransactionRunner(db)
@@ -34,6 +34,7 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
     restore = RestoreBackupUseCase(
       SongNumberRepositoryImpl(db.songNumberDao()),
       songs,
+      songs,
       favorites,
       tags,
       tags,
@@ -44,6 +45,7 @@ fun BackupManager(db: PwsDatabase, dataStore: DataStore<Preferences>): BackupMan
       settings,
       tx,
     ),
+    withPending = { _, exportOwn -> exportOwn() },
   )
 }
 

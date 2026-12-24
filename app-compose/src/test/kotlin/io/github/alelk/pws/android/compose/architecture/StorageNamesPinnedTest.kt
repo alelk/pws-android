@@ -42,4 +42,16 @@ private val PINNED_STORAGE_NAMES: Map<String, String> =
     "pws_catalog_source" to
       "data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/di/ContentDeliveryModule.kt",
     "pws.db" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/PwsDatabaseProvider.kt",
+    "pws_database_open" to "app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/DatabaseStartup.kt",
+    // the copy of the user's data next to the database: the only one on a phone that has lost its database
+    "user_data_safety_copy.yaml" to "app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/SafetyCopy.kt",
+    // databases that were set aside, and the one that is being moved: the next version must find a move that was cut off
+    "unopened" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/DatabaseFiles.kt",
+    "moving" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/DatabaseFiles.kt",
+    // the passphrase of the database: its file and entry, the file of older versions, the alias of the Keystore key
+    "pws_db_security_v2" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
+    "pws_db_security" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
+    "db_passphrase" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
+    "db_passphrase_alias" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/KeyManager.kt",
+    "pws_db_master_key" to "data/db-android/src/main/kotlin/io/github/alelk/pws/database/security/DatabaseKeys.kt",
   )

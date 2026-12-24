@@ -1,8 +1,8 @@
 # Release Build Workflow
 
 Воркфлоу `.github/workflows/release-build.yml` выполняет ручную сборку подписанных
-APK/AAB для выбранных flavors, прогоняет E2E-тесты и создаёт GitHub Release
-с прикреплёнными артефактами.
+APK/AAB для выбранных flavors и создаёт GitHub Release с прикреплёнными артефактами.
+E2E-тесты в нём сейчас **отключены**.
 
 ---
 
@@ -56,11 +56,12 @@ Validate inputs
       └── Setup JDK 21 + Gradle cache
           ├── Decode keystore (ru/uk)          ← только если выбраны ru или uk
           ├── Decode keystore (rustore)         ← только если выбран rustore
-          ├── Fetch DB assets                   ← fetch-db.sh per flavor
-          ├── Build APK + AAB                   ← Gradle per flavor
+          ├── Build APK + AAB + mapping         ← Gradle per flavor
           ├── Collect & rename artifacts        ← output/release/pws-app-<tag>-<flavor>.*
-          ├── E2E tests — ru                    ← Android emulator API 34 + Maestro
-          │   (заглушка для uk/rustore — тесты пока не реализованы)
+          ├── Verify rustore signing certificate
+          ├── DEX size gate (ru)                ← tools/dex-report.py
+          ├── Upload R8 mappings                ← артефакт воркфлоу
+          ├── E2E                               ← заглушка: только notice
           └── Create GitHub Release             ← gh release create
 ```
 
@@ -84,7 +85,7 @@ Validate inputs
 | Flavor    | Предустановленные сборники        |
 |-----------|-----------------------------------|
 | `rustore` | `PV3300` (Песнь Возрождения 3300) |
-| `uk`      | `Psalmovivi` (Псалмоспіви)        |
+| `uk`      | `Psalmovivi`, `PisniSpasennyh`, `EvangelskiPisni`, `PV3300`, `PV3055`, `PV2555`, `PV2001`, `PV800`, `YunostIisusu`, `DerjisHrista`, `PesnHvaly` |
 | `ru`      | — (чистый)                        |
 | `full`    | — (чистый)                        |
 
@@ -97,7 +98,8 @@ Validate inputs
 - На первом запуске `SeedBooksFromAssetsUseCase` импортирует бандлы, помечая книги
   `source = ASSET` → **неснимаемые** (built-in). Идемпотентность — по имени файла (содержит версию),
   так что новый APK с новой версией бандла до-импортируется автоматически, сохраняя правки
-  пользователя.
+  пользователя. Бандл старее установленного издания (пользователь обновил сборник из каталога) не импортируется: песни, которые есть
+  только в новом издании, пропали бы вместе с избранным и историей (`SeedOlderEditionTest`).
 
 **Требования к сборке:**
 
@@ -113,15 +115,8 @@ Validate inputs
 
 ## E2E тесты
 
-| Flavor    | E2E статус             | Эмулятор                                           |
-|-----------|------------------------|----------------------------------------------------|
-| `ru`      | ✅ Реализованы          | Android API 34, `google_apis`, `x86_64`, `pixel_6` |
-| `uk`      | 🔲 Пока не реализованы | —                                                  |
-| `rustore` | 🔲 Пока не реализованы | —                                                  |
-
-E2E для `ru` — **quality gate**: падение тестов блокирует создание релиза.
-
-Для `uk` и `rustore` воркфлоу выводит `notice` и продолжает.
+В `release-build.yml` шаги `E2E — ru / uk / rustore` только выводят `notice` «E2E tests are temporarily disabled»: релиз
+E2E не проверяет. Запуск локально на готовом APK — `./e2e/scripts/run-compose.sh --flavor <flavor>` (см. `e2e/README.md`).
 
 ---
 
@@ -135,9 +130,16 @@ E2E для `ru` — **quality gate**: падение тестов блокиру
 |---------------------------|----------------------------------------------------------------------------------------|
 | `RELEASE_KEYSTORE_BASE64` | Keystore-файл (`.jks` / `.keystore`), закодированный в base64: `base64 -i release.jks` |
 | `RELEASE_STORE_PASSWORD`  | Пароль keystore                                                                        |
-| `RELEASE_KEY_ALIAS_RU`    | Alias ключа для `ru` flavor                                                            |
-| `RELEASE_KEY_ALIAS_UK`    | Alias ключа для `uk` flavor                                                            |
 | `RELEASE_KEY_PASSWORD`    | Пароль ключа (общий для ru и uk)                                                       |
+
+Alias ключей — не секреты, они записаны в воркфлоу: `pws` (ru), `pws-uk` (uk), `pws` (rustore).
+
+### Сборка
+
+| Secret                | Описание                                                                 |
+|-----------------------|--------------------------------------------------------------------------|
+| `DB_DECRYPT_KEY_PROD` | Ключ расшифровки бандлов сборников (см. [`data-security.md`](data-security.md)) |
+| `GPR_TOKEN`           | Токен чтения пакетов `pws-core` из GitHub Packages                       |
 
 ### Мониторинг
 
@@ -151,7 +153,6 @@ E2E для `ru` — **quality gate**: падение тестов блокиру
 |-----------------------------------|---------------------------------------------------------|
 | `RELEASE_KEYSTORE_RUSTORE_BASE64` | Отдельный keystore для RuStore, закодированный в base64 |
 | `RELEASE_STORE_PASSWORD_RUSTORE`  | Пароль keystore для RuStore                             |
-| `RELEASE_KEY_ALIAS_RUSTORE`       | Alias ключа для `rustore` flavor                        |
 | `RELEASE_KEY_PASSWORD_RUSTORE`    | Пароль ключа для RuStore                                |
 
 > ⚠️ **Инвариант совместимости I1 (блокер релиза).** RuStore-сборка обновляется «на месте» поверх
@@ -168,7 +169,7 @@ E2E для `ru` — **quality gate**: падение тестов блокиру
 > keytool -printcert -jarfile app-compose/build/outputs/bundle/rustoreRelease/app-compose-rustore-release.aab | grep SHA256
 > ```
 > Несовпадение = обновление не встанет ни у кого. `applicationId` (`io.github.alelk.pws.app`),
-> `versionCode` (> 38), `minSdk` (≤ 23) и `db_authority` менять нельзя по той же причине — их
+> `versionCode` (> 38) и `minSdk` (≤ 23) менять нельзя по той же причине — их
 > проверяет задача `verifyRustoreReleaseInvariants` (подключена к `preRustoreReleaseBuild`).
 
 ### Монетизация (rustore flavor)
@@ -240,14 +241,14 @@ base64 release.jks | xclip -selection clipboard
 
 Смотреть в AppMetrica (срез `flavor = rustore`):
 
-| Сигнал                                                                    | Норма                                                                                 | Тревога                                                                           |
-|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| crash-free users                                                          | как у ru-сборки                                                                       | заметно ниже                                                                      |
-| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `partial_retry` / `*_gave_up`; non-fatal `legacy_migration_gave_up` |
-| `entitlement_resolved`                                                    | доли `lifetime` / `subscription` ≠ 0 и сопоставимы с числом покупок в консоли RuStore | `lifetime`+`subscription` ≈ 0                                                     |
-| non-fatal `entitlement_read_failed` / `entitlement_bad_subscription_date` | единичные                                                                             | массово                                                                           |
-| non-fatal `entitlement_unknown_timeout`                                   | нет                                                                                   | есть                                                                              |
-| `premium_upsell_shown` (`mode=coming_soon`, по `feature`)                 | —                                                                                     | — (продуктовая метрика)                                                           |
+| Сигнал                                                                    | Норма                                                                                 | Тревога                                                                                       |
+|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| crash-free users                                                          | как у ru-сборки                                                                       | заметно ниже                                                                                  |
+| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `failed_*`; non-fatal `legacy_migration_gave_up`, `legacy_records_not_accepted`, `legacy_records_skipped` |
+| `entitlement_resolved`                                                    | доли `lifetime` / `subscription` ≠ 0 и сопоставимы с числом покупок в консоли RuStore | `lifetime`+`subscription` ≈ 0                                                                 |
+| non-fatal `entitlement_read_failed` / `entitlement_bad_subscription_date` | единичные                                                                             | массово                                                                                       |
+| non-fatal `entitlement_unknown_timeout`                                   | нет                                                                                   | есть                                                                                          |
+| `premium_upsell_shown` (`mode=coming_soon`, по `feature`)                 | —                                                                                     | — (продуктовая метрика)                                                                       |
 
 ### План отката (T-H03)
 
@@ -281,7 +282,7 @@ README
   канал доставки проверен.
 - [ ] Android Vitals (Play) и отчёты о сбоях RuStore включены.
 - [ ] Политика конфиденциальности опубликована и доступна по ссылке из приложения
-  (`MainActivity.PRIVACY_POLICY_URL`) и из карточки магазина.
+  (`PRIVACY_POLICY_URL`, `platform/TelemetrySettingsHost.kt`) и из карточки магазина.
 - [ ] **Play Data Safety** заполнено: Crash logs = Yes, App interactions/Diagnostics = Yes,
   «данные не продаются», шифрование в транзите = Yes, удаление по запросу = Yes.
   Формулировки совпадают с `privacy-policy.md` — расхождение приводит к отклонению при ревью.
@@ -304,16 +305,12 @@ README
 ## Добавление E2E для uk / rustore (в будущем)
 
 `run-compose.sh` уже поддерживает параметр `--flavor` (`ru` / `uk` / `full` / `rustore`) — путь к
-APK
-и `applicationId` подставляются автоматически (см. `e2e/README.md`). Осталось:
+APK и `applicationId` подставляются автоматически (см. `e2e/README.md`). Чтобы вернуть E2E в CI:
 
-1. Убедиться, что БД для нужного flavor присутствует
-   в [pws-docs releases](https://github.com/alelk/pws-docs/releases).
-2. Собрать APK нужного flavor (`./gradlew :app-compose:assemble<Flavor>Release`) и положить его в
+1. Собрать APK нужного flavor (`./gradlew :app-compose:assemble<Flavor>Release`) и положить его в
    `output/compose/pws-app-release-{version}-{flavor}.apk`, либо передать `--apk` явно.
-3. В воркфлоу заменить заглушку `E2E — uk` / `E2E — rustore` (`echo "::notice::..."`) на полноценный
-   шаг вида `./e2e/scripts/run-compose.sh --flavor uk --clean` по образцу шага `E2E — ru`, когда
-   E2E-инфраструктура в CI будет включена обратно (см. TODO в `release-build.yml`).
+2. В воркфлоу заменить заглушки `E2E — …` (`echo "::notice::..."`) на шаг с эмулятором вида
+   `./e2e/scripts/run-compose.sh --flavor uk --clean` (см. TODO в `release-build.yml`).
 
 ---
 
@@ -325,6 +322,6 @@ APK
 | `Tag not found` / `--verify-tag` failed | Тег не существует в репозитории             | Создайте тег: `git tag v2.4.0 && git push origin v2.4.0`              |
 | `Signing failed: keystore not found`    | Secret не задан или неправильно закодирован | Проверьте base64-кодирование и название секрета                       |
 | `APK not found: output/release/...`     | Сборка упала раньше шага Collect            | Смотрите логи шага Build выбранного flavor                            |
-| `No adb device ready`                   | Эмулятор не стартовал                       | Проверьте логи шага `E2E — ru`; редко — transient сбой, перезапустите |
-| E2E flow failed                         | Регрессия в приложении                      | Разберите артефакты: `gh run download <run-id>`                       |
+| `No adb device ready`                   | Эмулятор не стартовал (локальный запуск E2E) | Дождитесь загрузки эмулятора и повторите                          |
+| E2E flow failed                         | Регрессия в приложении                      | Разберите артефакты в `e2e/artifacts/`                                |
 

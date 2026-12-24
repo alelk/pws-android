@@ -2,6 +2,10 @@ package io.github.alelk.pws.database.support
 
 import io.github.alelk.pws.domain.core.SongNumber
 
+/**
+ * What an old database holds. A record that cannot be read is left out of the list and told to `onUnreadable`, one call for each row; a
+ * failure is that of the whole kind.
+ */
 internal interface PwsDbDataProvider {
   /** PWS database versions supported by this provider. */
   val dbVersions: IntRange
@@ -11,14 +15,14 @@ internal interface PwsDbDataProvider {
   suspend fun getBooks(): Result<List<BookMigrationData>>
 
   /** Get songs favorites. */
-  suspend fun getFavorites(): Result<List<SongNumber>>
+  suspend fun getFavorites(onUnreadable: (Throwable) -> Unit = {}): Result<List<SongNumber>>
 
   /** Get songs history. */
-  suspend fun getHistory(): Result<List<HistoryItem>>
+  suspend fun getHistory(onUnreadable: (Throwable) -> Unit = {}): Result<List<HistoryItem>>
 
   /** Get edited songs. */
-  suspend fun getEditedSongs(): Result<List<SongChange>>
+  suspend fun getEditedSongs(onUnreadable: (Throwable) -> Unit = {}): Result<List<SongChange>>
 
   /** Get song tags. */
-  suspend fun getTags(): Result<List<Tag>>
+  suspend fun getTags(onUnreadable: (Throwable) -> Unit = {}): Result<List<Tag>>
 }

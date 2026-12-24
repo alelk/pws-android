@@ -15,13 +15,14 @@ interface TestDbPatch {
           """INSERT INTO tags (id, color, name, predefined, priority) 
             |VALUES ('custom-00002', '#118844', 'Custom tag 2', false, 0),
             |   ('custom-00003', '#118855', 'Custom tag 3', false, 0),
-            |   ('custom-00004', '#118866', 'Custom tag 4', false, 0)""".trimMargin()
+            |   ('custom-00004', '#118866', 'Custom tag 4', false, 0)
+          """.trimMargin(),
         )
         db.execSQL(
           """INSERT INTO song_number_tags (song_number_id, tag_id) 
-            |VALUES (20, 'custom-00002'), (21, 'custom-00002'), (22, 'custom-00002'), (30, 'custom-00003'), (40, 'custom-00004')""".trimMargin()
+            |VALUES (20, 'custom-00002'), (21, 'custom-00002'), (22, 'custom-00002'), (30, 'custom-00003'), (40, 'custom-00004')
+          """.trimMargin(),
         )
-
       }
     }
   }
@@ -36,11 +37,13 @@ interface TestDbPatch {
         db.execSQL("DROP TABLE IF EXISTS songs_fts")
         db.execSQL(
           """CREATE VIRTUAL TABLE songs_fts 
-             USING fts4(name, bibleref, text, author, composer, translator, tokenize=porter, content=`psalms`)""".trimIndent()
+             USING fts4(name, bibleref, text, author, composer, translator, tokenize=porter, content=`psalms`)
+          """.trimIndent(),
         )
         db.execSQL(
           """INSERT OR REPLACE INTO songs_fts (rowid, name, author, translator, composer, bibleref, text)
-             SELECT _id, name, author, translator, composer, bibleref, text FROM psalms""".trimIndent()
+             SELECT _id, name, author, translator, composer, bibleref, text FROM psalms
+          """.trimIndent(),
         )
       }
       db.version = targetVersion
@@ -58,7 +61,8 @@ interface TestDbPatch {
                     _id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                     position INTEGER NOT NULL,
                     psalmnumberid INTEGER NOT NULL,
-                    FOREIGN KEY (psalmnumberid) REFERENCES psalmnumbers(_id) ON DELETE CASCADE ON UPDATE NO ACTION)""".trimIndent()
+                    FOREIGN KEY (psalmnumberid) REFERENCES psalmnumbers(_id) ON DELETE CASCADE ON UPDATE NO ACTION)
+          """.trimIndent(),
         )
         db.execSQL("""INSERT INTO favorites_new (position, psalmnumberid) SELECT position, psalmnumberid FROM favorites""".trimIndent())
         db.execSQL("DROP TABLE favorites")
@@ -92,11 +96,13 @@ interface TestDbPatch {
         db.execSQL("DROP TABLE IF EXISTS songs_fts")
         db.execSQL(
           """CREATE VIRTUAL TABLE songs_fts 
-            |USING fts4(name, bibleref, text, author, composer, translator, tokenize=unicode61 `remove_diacritics=1`, content=`psalms`)""".trimMargin()
+            |USING fts4(name, bibleref, text, author, composer, translator, tokenize=unicode61 `remove_diacritics=1`, content=`psalms`)
+          """.trimMargin(),
         )
         db.execSQL(
           """INSERT OR REPLACE INTO songs_fts (rowid, name, author, translator, composer, bibleref, text) 
-            |SELECT _id, name, author, translator, composer, bibleref, text FROM psalms""".trimMargin()
+            |SELECT _id, name, author, translator, composer, bibleref, text FROM psalms
+          """.trimMargin(),
         )
       }
       db.version = targetVersion

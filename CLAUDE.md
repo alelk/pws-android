@@ -50,11 +50,18 @@ glue.
 
 ### Active plans (read first when relevant)
 
-**Current priority:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
+**Current plan (in progress; В1–В7 accepted by default, README §12.3):**
+[`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost (restore from the
+old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. **Steps 17–22 and stage 23.1 (documents)
+are done** on `feature/user-data-safety` of both repos (step 17 also alone on `fix/pending-restore`), not pushed; the re-check (23.2)
+is done, the owner's device run and CI (23.3) are not; 19.6 goes with a later release. Open items: [findings.md](docs/ai/plans/2026-12-23_user-data-safety/findings.md)
+(«Итог») and the owner questions in step-23-close.
+**Not run:** Robolectric, CI (Android needs a released pws-core first), Keystore / SQLCipher and everything else on a device, signed release builds (R8 minify of ru and rustore passed) and e2e, Kotlin/Native, `compileKotlin` of pws-v2x after step 22.
+
+**Previous plan:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
 (lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
 review results: [`R1…R29` table](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md) §8).
-**Steps 10–15 are done on branch `feature/domain-refactoring`** (stage commits here: 10.3 … 15.2; merge into `next` only after the owner's manual run).
-16.1 (docs) done; 16.2 hostile re-check and 16.3 acceptance pending. Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
+**Steps 10–16 are done and merged into `next`** (PR #110, released as 3.8.2-rc.1 on pws-core 4.0.0-rc.1). Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
 `UpdateInstalledBookUseCaseImpl`), `:app-compose` (`catchingFailure`, ratchet), `:data:db-android` (tests, DAO renames).
 **Not run** (sandbox linux-arm64): Robolectric tests of `:data:db-android` / `:app-compose` / `:data:content-delivery` incl. L3 compat
 (`NestedTransactionCompatModeTest`) and `CancellationInsideInstallTest`; Kotlin/Native / iOS; release builds (`assemble*Release`, R8) and e2e;
@@ -66,20 +73,17 @@ step 08 (deferred, F3).
 
 Other plans in [`docs/ai/plans/`](docs/ai/plans/):
 
-- `2026-06-18_pluggable-book-library_plan.md` — book catalog, download, import into Room,
-  BookLibraryScreen. **T-003–T-020 реализованы**; остались T-001/T-002 (pws-v2x-library-manager
-  export commands) и T-019/T-021.
-- `2026-06-27_global-book-library_plan.md` — global library: multi-source (GitHub Pages + Cloudflare R2).
-- `2026-07-08_universal-apk-onboarding_plan.md` — первый запуск, универсальный APK.
 - `2026-09-10_app-optimization-r8_plan.md` — R8 optimization (18% obfuscation / 19% shrinking).
 - `2026-10-23_ukrainian-search_plan.md` — поиск по песням: украинский (ґ/є/ї/і, апострофы), санитизация FTS-запроса.
 
-When the user references "current plan" without a name, default to the domain refactoring plan.
+Из прежнего плана библиотеки сборников (файла в репозитории нет) не сделаны T-001/T-002 (команды экспорта в pws-v2x-library-manager) и T-019/T-021.
+
+When the user references "current plan" without a name, default to the user data safety plan.
 
 ### Don't waste tokens on
 
 `build/` · `*/build/` · `.gradle/` · `.kotlin/` · `output/` · `*.iml` · `.idea/` ·
-`gradle-wrapper.jar` · `kotlin-js-store/` · `app-compose/src/main/res/raw/` ·
+`gradle-wrapper.jar` · `app-compose/src/main/res/raw/` ·
 `data/db-android/src/test/resources/test-db/`.
 
 ### Cross-repo

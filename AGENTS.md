@@ -15,7 +15,7 @@
 - **Primary module:** `:app-compose` (Jetpack Compose + Voyager + Koin).
 - **Cross-repo:** `../pws-core` is auto-linked as a Gradle composite build (see
   `settings.gradle.kts`). No `publishToMavenLocal` needed.
-- **Toolchain:** JDK 21 · AGP 8.x · Kotlin 2.3.x · Gradle wrapper (`./gradlew`).
+- **Toolchain:** JDK 21; versions — in `gradle/libs.versions.toml`; Gradle wrapper (`./gradlew`).
 
 ---
 
@@ -27,8 +27,8 @@
 | Compile a flavor of the db module | `./gradlew :data:db-android:compileRuDebugKotlin` |
 | Build content-delivery module     | `./gradlew :data:content-delivery:assembleDebug`  |
 | Unit tests (db module)            | `./gradlew :data:db-android:testRuDebugUnitTest`  |
-| Full app build (all flavors)      | `./build-compose.sh`                              |
-| E2E smoke (Maestro)               | `./e2e/scripts/run-local.sh --flavor ru`          |
+| Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
+| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru`        |
 
 **Rule of thumb:** module-scoped tasks first. Only run app-wide `assemble` to verify integration
 before declaring work done.
@@ -39,12 +39,14 @@ before declaring work done.
 
 ## 3. Flavors
 
-| Flavor    | Content   | Package                                       | Store       |
-|-----------|-----------|-----------------------------------------------|-------------|
-| `ru`      | Russian   | `io.github.alelk.pws.app.compose` *(default)* | Google Play |
-| `uk`      | Ukrainian | `io.github.alelk.pws.app.compose.uk`          | Google Play |
-| `full`    | Combined  | `io.github.alelk.pws.app.compose.full`        | Google Play |
-| `rustore` | RuStore   | `io.github.alelk.pws.app`                     | RuStore     |
+| Flavor    | Books preinstalled in the APK | Package                              | Store       |
+|-----------|-------------------------------|--------------------------------------|-------------|
+| `ru`      | none *(default)*              | `com.alelk.pws.pwapp`                | Google Play |
+| `uk`      | a set, see the build script   | `com.alelk.pws.pwapp.uk`             | Google Play |
+| `full`    | none                          | `com.alelk.pws.pwapp.full`           | Google Play |
+| `rustore` | `PV3300`                      | `io.github.alelk.pws.app`            | RuStore     |
+
+Preinstalled books: `seedBooksByFlavor` in `app-compose/build.gradle.kts`. The table is checked by `AgentsFactsTest`.
 
 - ❌ **Do not change `applicationIdSuffix`** per flavor — users would see uninstall/reinstall
   confusion.
@@ -57,7 +59,8 @@ before declaring work done.
 MainActivity (Android)
   ├─ initialises Koin via PwsComposeApplication
   ├─ applies the keep-screen-on preference (window flag) when AppRoot reports it
-  ├─ constructs *ExternalActions impls (share, intents, file pickers)
+  ├─ waits for DatabaseStartup: only Ready shows what is below, a failure shows "try again" and, when it is final, "start afresh"
+  ├─ builds the *ExternalActions of pws-core from platform/ (share, links, file pickers)
   └─ calls AppRoot(...)             ← from pws-core :features
         ↓
      (everything below lives in pws-core)
@@ -74,12 +77,17 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
   touch DataStore.
 - **Database:** Room provider lives in `:data:db-android`, schema/DAOs/repos in `pws-core` (
   `:data:db-room`, `:data:repo-room`).
+- **Startup:** `DatabaseStartup` (started by `PwsComposeApplication`, repeated by "try again") hands over a safety copy when there is no
+  database file, opens the database, prepares `PendingRestore`, runs the legacy migration, applies what it has brought, opens
+  `LegacyMigrationGate` — in this order.
+  `single<PwsDatabase>` gives only a database that is already open and throws before that. "Start afresh" (`DatabaseStartup.startAfresh`, only
+  after the user's confirmation) hands the safety copy over, moves `pws.db*` to `databases/unopened/<time>/`, makes a new passphrase and runs the same startup.
 - **DB security:** SQLCipher + Android Keystore — see [
   `docs/data-security.md`](docs/data-security.md).
 - **Backup/restore:** `BackupManager` + `BackupService` in `:app-compose`.
 - **Errors, cancellation, time (pws-core domain refactoring, 2026-12):** ports and use cases return `Either<DomainError, T>`
   (see [`../pws-core/AGENTS.md`](../pws-core/AGENTS.md) §3); screens show `UiMessage.from(error)`, never `error.message`. Each adapter module here has
-  **one** catching helper — `catchingFailure { }` (`:data:content-delivery`, `:app-compose`): `CancellationException` is rethrown first, an
+  **one** catching helper — `catchingFailure { }` (`:data:content-delivery`, `:data:db-android`, `:app-compose`): `CancellationException` is rethrown first, an
   `Exception` becomes `Result.failure`. A cancelled install or backup import is not a failure (no telemetry error, no `DownloadState.Error`).
   `Clock` is provided by Koin (`ContentDeliveryModule` passes it to `ImportBookBundleUseCase`); do not call `Clock.System` in new code.
 - **Auto Backup:** scheduled by an `AfterCommitListener` of pws-core `RoomTransactionRunner` after **any** committed write transaction —
@@ -94,7 +102,7 @@ Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/MODULES.md`](d
 | Module                   | Purpose                                                                                           |
 |--------------------------|---------------------------------------------------------------------------------------------------|
 | `:app-compose`           | **Primary** — Compose host activity, DI bootstrap, DataStore, backup                              |
-| `:data:db-android`       | Android Room provider, SQLCipher integration, asset decryption, migrations                        |
+| `:data:db-android`       | Android Room provider, SQLCipher integration, content decrypt key, legacy DB migration            |
 | `:data:content-delivery` | Book catalog fetch (Ktor), download + verify + import of `.book.yaml.gz.enc` bundles, Koin wiring |
 
 Composite-built dependencies from `../pws-core`:
@@ -107,26 +115,44 @@ Composite-built dependencies from `../pws-core`:
 
 ```
 app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
-  ├ MainActivity.kt              activity + ExternalActions impls
-  ├ PwsComposeApplication.kt     Koin init + module wiring
+  ├ MainActivity.kt              activity + AppRoot wiring, behind DatabaseState.Ready
+  ├ PwsComposeApplication.kt     telemetry, Koin start, starts DatabaseStartup
+  ├ DatabaseStartup.kt           the startup order, whether the database is ready, failed launches in a row (JVM-testable)
+  ├ DatabaseUnavailableScreen.kt shown while the database is being opened and when it has not opened
+  ├ di/                          Koin modules; loading order in AppModules.kt
+  ├ platform/                    Android side of the *ExternalActions (share, links, backup file, bundle import)
   ├ ThemePreferences.kt          app-settings DataStore + key names (G3)
   ├ DataStoreUserPreferencesRepository.kt  UserPreferencesRepository adapter
-  ├ BackupManager.kt             backup orchestration
+  ├ BackupManager.kt             export (database + what waits for its songs) / restore of user data (pws-core use cases)
+  ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready and the copy is whole), on restore only stores it
+  ├ SafetyCopy.kt                 filesDir/user_data_safety_copy.yaml: the data next to the database, written after leaving the app
+  ├ PendingRestore.kt            copy from the old phone, manual import, records of an old database: applied book by book (files: see its KDoc)
+  ├ PendingRestoreFiles.kt       those files and the moves between them; the one place that deletes a pending file
+  ├ BackupRestoreEvents.kt       the `backup_restore` event: counts only
+  ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
-  └ donation/                    flavor-specific donation flow
+  ├ telemetry/                   AppMetrica adapter; exception messages are stripped (WithoutMessages.kt)
+  └ donation/                    donation prompt state
 
 data/db-android/src/main/kotlin/io/github/alelk/pws/database/
-  ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SupportOpenHelperFactory(passphrase) + withPwsSchema()
-  ├ initDatabase.kt              first-launch asset extraction + sqlcipher_export
-  ├ migrateDataFromPrevDatabase.kt  3.2.2 → 3.3.0 migration of user data
-  ├ markBuiltInBooks.kt          marks built-in books as source=ASSET on first launch
+  ├ PwsDatabaseProvider.kt       Room.databaseBuilder() + SQLCipher factory + withPwsSchema(); runs the legacy migration
+  ├ DatabaseOpener.kt            opens the database once and remembers it; a failure is an answer with a reason (no Android, JVM-testable)
+  ├ DatabaseOpening.kt           that answer: Ready or Failed(DatabaseFailure, cause)
+  ├ DatabaseFiles.kt             the database file and its directory; sets a database aside in unopened/ and settles a move that was cut off
+  ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
+  ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
+  ├ migrateDataFromPrevDatabase.kt   legacy database files: attempts, quarantine (never deleted)
+  ├ LegacyQuarantine.kt          encrypted ones that were given up unread come back from quarantine
+  ├ LegacyUserData.kt            the user's records of a legacy database → Backup → the pending restore of the shell
+  ├ LegacyBooksInstallation.kt   the books of a legacy database: into an empty current one, in one transaction
+  ├ CatchingFailure.kt           the module's one catching helper
+  ├ openReadOnlyDatabase.kt      read-only access to legacy DB files (plain SQLite, then SQLCipher)
+  ├ MigrationDbSource.kt         one read interface over both SQLite drivers
+  ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig content key reconstruction
   ├ PwsContentKey.kt             public wrapper around DbKeyConfig.keyHex()
-  ├ openReadOnlyDatabase.kt      read-only access to legacy DB files
-  ├ DbKeyConfig.kt               XOR-obfuscated BuildConfig key reconstruction
-  ├ databaseCallbacks.kt         Room callbacks
-  ├ security/KeyManager.kt       passphrase lifecycle (EncryptedSharedPreferences)
-  ├ provider/PwsDataProvider.kt  content provider for legacy interop
-  └ support/                     legacy DB schema helpers (2x/1x providers)
+  ├ security/DatabaseKeys.kt     which DB passphrase is used and when a new one is made (no Android, JVM-testable)
+  ├ security/KeyManager.kt       its Android side: AES-GCM Keystore key, encrypted passphrase in SharedPreferences
+  └ support/                     legacy DB schema readers (1x/2x providers)
 
 data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ├ ContentKeyProvider.kt        fun interface — decouples encryption key from db-android
@@ -134,7 +160,7 @@ data/content-delivery/src/main/kotlin/io/github/alelk/pws/contentdelivery/
   ├ catalog/                     BookCatalogRepositoryImpl (Ktor → books-catalog.json → BookCatalogEntry), MultiSourceBookCatalogRepository,
   │                              PreferredCatalogSourceStore (+ SharedPrefs impl)
   ├ install/
-  │   ├ BookImporterImpl.kt      BookBundle → Room transaction
+  │   ├ BookImporterImpl.kt      BookBundle → pws-core ImportBookBundleUseCase (one transaction)
   │   ├ InstallBookUseCaseImpl.kt  download (Ktor+progress) → verify SHA-256 → decrypt → import
   │   ├ UninstallBookUseCaseImpl.kt   deletion; blocks ASSET source
   │   ├ UpdateInstalledBookUseCaseImpl.kt  re-download + import (implements pws-core `UpdateInstalledBookUseCase`)
@@ -150,29 +176,24 @@ e2e/                             Maestro E2E flows + reports
 
 ### External actions (Android interop)
 
-Features in `pws-core` are platform-agnostic. Android-specific actions (share, intents, file
-picker, …) are exposed via `*ExternalActions` interfaces **defined in `pws-core`** and **implemented
-in `MainActivity.kt`**.
+Features in `pws-core` are platform-agnostic. Android-specific actions (share, links, file picker, …) are passed in as
+`*ExternalActions` data classes of callbacks **declared in `pws-core`**; the Android implementations live in `platform/`,
+and `MainActivity.kt` puts them together.
 
 ```kotlin
 // in MainActivity.kt
-val songDetailActions = object : SongDetailExternalActions {
-    override fun shareSong(text: String) { /* Android Intent.ACTION_SEND */
-    }
-    override fun openUrl(url: String) { /* CustomTabsIntent / Intent.ACTION_VIEW */
-    }
-}
+val shareActions = AndroidShareActions(this, get(), toaster)
 
 AppRoot(
-    songDetailExternalActions = songDetailActions,
+    songDetailExternalActions = remember { SongDetailExternalActions(shareText = shareActions::shareText) },
     settingsExternalActions = settingsActions,
-    onKeepScreenOnChanged = { keep -> /* window FLAG_KEEP_SCREEN_ON */ },
+    onKeepScreenOnChanged = ::setKeepScreenOn,
     …
 )
 ```
 
-If a feature needs a new Android-only capability, add the callback to the relevant `ExternalActions`
-interface in `pws-core`, then implement it here.
+If a feature needs a new Android-only capability, add the callback to the relevant `ExternalActions` class in `pws-core`,
+implement it in `platform/`, wire it in `MainActivity.kt`.
 
 ### Preferences (DataStore behind a port)
 
@@ -200,7 +221,7 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 
 ### Architecture
 
-- ❌ **No Android-specific calls inside `pws-core`** — expose an `ExternalActions` interface in
+- ❌ **No Android-specific calls inside `pws-core`** — expose an `ExternalActions` callback in
   `pws-core` and implement it here.
 - ✅ **Domain + UI lives in `pws-core` first**; this repo only adds Android glue.
 - ✅ **Use Composite build** — never edit Maven-cached `pws-core` JARs to fix Android issues; edit
@@ -214,13 +235,33 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 - ❌ **No hardcoded `Toast.makeText(…, "text")` in the shell** — `ShellStringsTest` (ratchet).
 - ❌ **No bare `runCatching` / `catch (e: Exception)` around suspend code outside the module's `catchingFailure`** — a swallowed
   `CancellationException` turns leaving a screen into a "failed install". Pinned by `AdapterCatchingRatchetTest` (`KNOWN_*` only shrinks); behaviour:
-  `CancellationNotAFailureTest`, `CatalogCancellationTest`; installs: `CancellationInsideInstallTest` (Robolectric).
+  `CancellationNotAFailureTest`, `CatalogCancellationTest`; installs: `CancellationInsideInstallTest` (Robolectric). The ratchet scans `:app-compose`
+  and `:data:content-delivery`; for `:data:db-android` the rule is enforced on review.
 - ✅ **Use cases here follow pws-core shape**: `UpdateInstalledBookUseCaseImpl`, `InstallBookUseCaseImpl`, `UninstallBookUseCaseImpl` implement the
   `fun interface`s of `:domain/booklibrary/usecase` (the only use cases with a platform implementation, `UseCaseShapeTest` in pws-core).
 - ✅ **Nested transactions behave like on the JVM driver** (the inner block joins the outer one; the outer `Left` rolls back) also with SQLCipher —
-  `NestedTransactionCompatModeTest` (`:data:db-android`, Robolectric: **runs on the owner's Mac only**, not in the agent sandbox).
+  `NestedTransactionCompatModeTest` (`:data:db-android`, Robolectric: **runs in CI and on the owner's Mac**, not in the agent sandbox).
 - ⚠️ **Robolectric tests are not run in the agent sandbox** (linux-arm64): `:data:db-android`, `:app-compose`, `:data:content-delivery` unit tests that need
   native SQLite or `Context` are compiled here and run on the Mac — say "not run" in reports, do not claim them green.
+
+### The user's data (plan `2026-12-23_user-data-safety`)
+
+- ❌ **Never delete or overwrite the only copy** (database, pending restore, safety copy, old database, stored passphrase, its key): rename or copy
+  until a checked replacement is next to it. Every line of `:app-compose` and `:data:db-android` that deletes, renames or overwrites is listed with
+  its reason — `OnlyCopyIsNeverDeletedTest`. In `:data:content-delivery` and pws-core it is enforced on review.
+- ❌ **One door to the database and to its passphrase** (`DatabaseStartup` → `PwsDatabaseProvider.open` → `DatabaseOpener`, `DatabaseKeys`) —
+  `OneDoorToDatabaseTest`.
+- ❌ **A new passphrase only when there is no `pws.db`** — `DatabaseKeysTest`. A failure to open is an answer with a reason, never a crash
+  loop or an automatic new database — `DatabaseOpenerTest`, `DatabaseStartupTest`.
+- ❌ **Exception messages never leave the phone** (they quote song texts): report through `Telemetry.recordError` with a literal label; crashes
+  go through the crash transformer — `TelemetryCarriesNoMessageTest`, `WithoutMessagesTest`. Data is never put into an event or an attribute
+  (enforced on review; `TelemetryPrivacy` of pws-core drops unknown keys).
+- ✅ **Data that comes by itself is applied once per song and keeps what the phone has** — `PendingRestoreTest`, `PendingRestoreSafetyTest`,
+  `BackupWiringTest`; a song that the installed edition does not have waits — `PendingRestoreOlderEditionTest`; records of an old database go
+  the same way — `LegacyRecordsHandOverTest`, `LegacyRecordsAtFirstLaunchTest`.
+- ❌ **A record leaves the pending file only when its commit is on the disk** — `PendingRestoreDurabilityTest`.
+- ❌ **An incomplete copy takes the place of no other**, in the cloud or next to the database — `ExportWithPendingTest`, `DatabaseStartupTest`,
+  `SafetyCopyTest`; a copy that cannot be read gives way only to a newer one from the cloud — `UnreadableCopyTest`.
 
 ### Secrets / signing
 
@@ -234,13 +275,20 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 ### RuStore (`rustore` flavor) — compatibility with the published fork
 
 - ✅ **Storage names are pinned (G3)**: DataStore `app-settings`, `pws-app-preferences`, SharedPreferences
-  `pws_donation` / `pws_catalog_source`, DB `pws.db` — `StorageNamesPinnedTest`.
+  `pws_donation` / `pws_catalog_source` / `pws_database_open`, DB `pws.db` — `StorageNamesPinnedTest`.
+- ❌ **A new file or store** gets its row in "Files of the app" of `docs/data-security.md` first: whether another phone gets it is
+  decided there, and both backup rule XML files are that table. `BackupRulesTest`.
 - ❌ **Never rename, clear, delete or open a second DataStore on `pws-app-preferences`** (keys
   `purchase_full_access`, `purchase_subscription_until`). It is the paid status of existing RuStore
   users; `LegacyRuStoreEntitlementStore` is its only owner and writes are monotonic (grant/extend only).
 - ✅ **Anything that installs books or restores user data at startup awaits `LegacyMigrationGate`**
   (legacy DB migration runs first). Keep `DATABASE_PREV_NAMES` complete — a missing legacy file name
   silently loses users' favorites/history.
+- ❌ **Only `DatabaseStartup` opens the database** (`PwsDatabaseProvider.open`): opening creates the file, and after that nobody can tell
+  that the data had been lost. A background entry point waits for `DatabaseStartup.outcome()` (as `PwsBackupAgent` does), and in
+  `MainActivity` whatever needs a repository is made inside `Songbook()`. `OneDoorToDatabaseTest`, `DatabaseStartupTest`.
+- ❌ **Nothing in `databases/unopened/` is read or deleted by the app**, and `PwsDatabaseProvider.setAside` is called by `DatabaseStartup` alone: before it
+  the safety copy must have been handed over. `DatabaseOpenerTest`, `OnlyCopyIsNeverDeletedTest`.
 - ✅ Purchases are a build flag: `-Ppws.rustore.purchasesEnabled=true` (default off →
   `MonetizationMode.PremiumComingSoon`, the Pay SDK is not even in Koin).
 - See `docs/ai/plans/2026-09-29_rustore-release-compat-pro-coming-soon_plan.md` (§3 invariants).
@@ -282,8 +330,8 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 2. **UI state** + `ScreenModel` → `pws-core:features` (see `pws-core/AGENTS.md` § 7 for ScreenModel
    rules).
 3. If an **Android-only API** is needed (share, intent, file picker, biometric…) → add the callback
-   to the relevant `ExternalActions` interface in `pws-core`.
-4. **Implement** that callback in `MainActivity.kt`.
+   to the relevant `ExternalActions` class in `pws-core`.
+4. **Implement** that callback in `platform/` and wire it in `MainActivity.kt`.
 5. **Test** with `./gradlew :app-compose:assembleRuDebug` and an E2E flow.
 
 ### Change DB schema
@@ -312,7 +360,7 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 | Doc directory overview                                  | [`docs/README.md`](docs/README.md)                     |
 | Android-side architecture (host, DI, DataStore, backup) | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)         |
 | Module inventory                                        | [`docs/MODULES.md`](docs/MODULES.md)                   |
-| DB encryption, asset crypto, Keystore                   | [`docs/data-security.md`](docs/data-security.md)       |
+| DB encryption, bundle crypto, Keystore                  | [`docs/data-security.md`](docs/data-security.md)       |
 | Release / signing / CI workflow                         | [`docs/release-workflow.md`](docs/release-workflow.md) |
 | **In-flight plans (read first when relevant!)**         | [`docs/ai/plans/`](docs/ai/plans/)                     |
 | Cross-repo context (modules, conventions)               | [`../pws-core/AGENTS.md`](../pws-core/AGENTS.md)       |
@@ -333,7 +381,7 @@ These paths are noise — never grep, list, or read them unless the user explici
 
 - `build/`, `*/build/`, `.gradle/`, `.kotlin/`, `output/`
 - `*.iml`, `.idea/`
-- `gradle-wrapper.jar`, `kotlin-js-store/`
+- `gradle-wrapper.jar`
 - `app-compose/src/main/res/raw/` binary assets unless explicitly relevant
 - `data/db-android/src/test/resources/test-db/` test DB fixtures unless touching migrations
 

@@ -1,42 +1,54 @@
 package io.github.alelk.pws.database
 
 import android.content.Context
-import androidx.room.withTransaction
-import io.github.alelk.pws.database.history.HistoryEntity
-import io.github.alelk.pws.database.song_tag.SongTagEntity
-import io.github.alelk.pws.database.tag.TagEntity
+import android.content.SharedPreferences
+import android.database.sqlite.SQLiteFullException
+import io.github.alelk.pws.database.security.LegacyPassphrase
 import io.github.alelk.pws.database.support.PwsDb1xDataProvider
 import io.github.alelk.pws.database.support.PwsDb2xDataProvider
-import io.github.alelk.pws.domain.core.SongNumber
-import kotlinx.coroutines.flow.first
+import io.github.alelk.pws.domain.core.transaction.TransactionRunner
+import io.github.alelk.pws.domain.telemetry.Telemetry
+import io.github.alelk.pws.portable.model.Backup
+import io.github.alelk.pws.portable.model.SongNumber
 import timber.log.Timber
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
+/** The newest database first: where two of them disagree about a song, the one that is read first is right. */
 internal val DATABASE_PREV_NAMES =
   arrayOf(
     // encrypted (SQLCipher) — versioned filename used before the switch to stable `pws.db`
     "pws.3.2.3.db",
+    // encrypted — 3.2.0-rc.1 … rc.7; older than 3.2.3 though the number is higher
+    "pws.3.3.0.db",
     // plain SQLite — was unencrypted before SQLCipher was introduced
-    "pws.1.8.0.db", "pws.1.2.0.db", "pws.1.1.0.db", "pws.0.9.1.db", "pws.2.0.0.db", "pws.3.0.0.db",
+    "pws.3.0.0.db",
     // plain SQLite, Room v11 — the RuStore fork `pws-android-rustore` 2.3.1 (same applicationId as
     // the `rustore` flavor, so an in-place update finds it next to the new `pws.db`)
     "pws.2.3.0.db",
+    "pws.2.0.0.db",
+    "pws.1.8.0.db",
+    "pws.1.2.0.db",
+    "pws.1.1.0.db",
+    "pws.0.9.1.db",
   )
 
-/** Sub-directory of the databases dir where fully migrated legacy files are moved instead of deleted. */
+/** Sub-directory of the databases dir where legacy files are moved instead of deleted, once their records have been handed over. */
 internal const val LEGACY_QUARANTINE_DIR = "legacy-migrated"
 
 /**
- * After this many startup attempts that could not match every legacy record, the source file is
- * quarantined anyway — otherwise a record that can never match (e.g. a book no longer in the
- * catalog) would make the migration re-run on every launch forever.
+ * After this many startup attempts that could not read the file to the end, it is quarantined anyway — otherwise a damaged
+ * database would be tried on every launch forever. An attempt is a run that says something about the file: it did not open, or
+ * it opened and the migration failed; or the process died in the middle of it.
  */
 internal const val LEGACY_MAX_ATTEMPTS = 5
 
 private const val PREFS_NAME = "pws_legacy_migration"
-private fun attemptsKey(dbName: String) = "attempts:$dbName"
 
-/** How many records of one kind the legacy database had, and how many landed in the current one. */
+/** Not `attempts:<name>`: versions up to 3.8.1 count under it the runs that have left some records without a song, too. */
+private fun attemptsKey(dbName: String) = "attempts-v2:$dbName"
+
+/** How many records of one kind the legacy database had, and how many of them have their song in the current one. */
 data class MigrationCount(val found: Int, val migrated: Int) {
   val isComplete: Boolean get() = migrated >= found
 
@@ -45,19 +57,20 @@ data class MigrationCount(val found: Int, val migrated: Int) {
   }
 }
 
-/** Per-kind outcome of one [migrateDataTo] run. Counts only — never content. */
+/** Per-kind outcome of one [migrateDataTo] run. Counts only — never content. [skipped] records of the database could not be read, in this run or before. */
 data class MigrationReport(
   val favorites: MigrationCount = MigrationCount.EMPTY,
   val history: MigrationCount = MigrationCount.EMPTY,
   val editedSongs: MigrationCount = MigrationCount.EMPTY,
   val tags: MigrationCount = MigrationCount.EMPTY,
+  val skipped: Int = 0,
 ) {
-  val found: Int get() = favorites.found + history.found + editedSongs.found + tags.found
+  val found: Int get() = favorites.found + history.found + editedSongs.found + tags.found + skipped
   val migrated: Int get() = favorites.migrated + history.migrated + editedSongs.migrated + tags.migrated
 
-  /** Every legacy record was matched in the current database. */
+  /** Every legacy record was read and has its song in the current database. */
   val isComplete: Boolean
-    get() = favorites.isComplete && history.isComplete && editedSongs.isComplete && tags.isComplete
+    get() = skipped == 0 && favorites.isComplete && history.isComplete && editedSongs.isComplete && tags.isComplete
 }
 
 /** What happened to one legacy database file during a migration run. */
@@ -67,282 +80,255 @@ data class LegacyMigrationOutcome(
   val result: Result,
   /** Null when the run failed before a report could be produced. */
   val report: MigrationReport?,
-  /** 1-based startup attempt number for this file (0 for retries that do not count as an attempt). */
+  /** 1-based startup attempt number for this file (0 for runs that do not count as an attempt). */
   val attempt: Int,
   val durationMs: Long,
+  /** Why the file waits, for [Result.WAITING_FOR_KEY]. */
+  val cause: Throwable? = null,
+  /** For [Result.WAITING_FOR_KEY]: false when this version of the app has reported the wait already. */
+  val isNewWait: Boolean = true,
 ) {
   enum class Result(val id: String) {
-    /** Everything matched; the file was moved to quarantine. */
+    /** Every record has its song here; the file was moved to quarantine. */
     COMPLETE("complete"),
 
-    /** Some records did not match; the file stays in place and the migration will be retried. */
+    /**
+     * Some records have no song here: they wait for their books in the pending restore. Or some could not be read, see
+     * [MigrationReport.skipped]. The file was moved to quarantine either way. The id is older than that way of waiting.
+     */
     PARTIAL_RETRY("partial_retry"),
 
-    /** Some records never matched within [LEGACY_MAX_ATTEMPTS]; quarantined anyway. */
-    PARTIAL_GAVE_UP("partial_gave_up"),
-
-    /** The run threw; the file stays in place and the migration will be retried. */
+    /** The run threw; the file stays where it is and the migration will be retried. */
     FAILED_RETRY("failed_retry"),
 
-    /** The run kept failing within [LEGACY_MAX_ATTEMPTS]; quarantined anyway. */
+    /** The run kept failing, or never ended, within [LEGACY_MAX_ATTEMPTS]; quarantined anyway. */
     FAILED_GAVE_UP("failed_gave_up"),
+
+    /** The passphrase of the file is there and cannot be read now; the file stays in place, no attempt is counted. */
+    WAITING_FOR_KEY("waiting_for_key"),
   }
 }
 
-/** True when at least one legacy database file is still waiting to be migrated. */
-internal fun hasPendingLegacyDatabase(context: Context): Boolean =
-  DATABASE_PREV_NAMES.any { context.getDatabasePath(it)?.isFile == true }
-
 /**
- * Migrates user data from every legacy database file found next to the current one.
+ * Migrates user data from every legacy database file found next to the current one: its books go into [currentDatabase], when that
+ * one is empty, and the user's records to [accept], which must have written them down when it returns. Nothing of them is in
+ * [currentDatabase] yet: the caller applies them, those of missing books when the books come.
  *
- * A source file is never deleted. When all of its records have been matched it is moved to
- * `databases/legacy-migrated/` (quarantine), so the data stays recoverable and the file is no longer
- * picked up by [DATABASE_PREV_NAMES]. When some records could not be matched (their book is not
- * installed yet) the file stays in place and the migration re-runs on the next launch and after the
- * next book install; [countAttempt] runs (app start) are capped by [LEGACY_MAX_ATTEMPTS].
+ * A source file is never deleted. When its records have been accepted it is moved to `databases/legacy-migrated/` (quarantine), so the
+ * data stays recoverable and the file is no longer picked up by [DATABASE_PREV_NAMES].
+ *
+ * A file that opens neither with [passphrase] nor with [legacyPassphrase] fails like any other; one whose
+ * [legacyPassphrase] is there and cannot be read now waits, however many launches it takes.
+ *
+ * Databases that are in quarantine unread come first, see [recheckQuarantinedDatabases].
  */
 internal suspend fun migrateDataFromPrevDatabase(
   context: Context,
   currentDatabase: PwsDatabase,
   passphrase: ByteArray,
-  countAttempt: Boolean = true,
+  transactions: TransactionRunner,
+  telemetry: Telemetry,
+  legacyPassphrase: () -> LegacyPassphrase = { LegacyPassphrase.None },
+  accept: suspend (Backup) -> Unit,
 ): List<LegacyMigrationOutcome> {
+  val files = DATABASE_PREV_NAMES.mapNotNull { context.getDatabasePath(it) }
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  return DATABASE_PREV_NAMES.mapNotNull { dbName ->
-    val dbFile = context.getDatabasePath(dbName)
-    if (dbFile == null || !dbFile.isFile) {
-      Timber.d("no previous database $dbFile found")
-      return@mapNotNull null
-    }
-    val startedAt = System.currentTimeMillis()
-    val attempt = if (countAttempt) prefs.getInt(attemptsKey(dbName), 0) + 1 else 0
-    if (countAttempt) prefs.edit().putInt(attemptsKey(dbName), attempt).commit()
+  val appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
-    val report: Result<MigrationReport> = runCatching {
-      val prevDb = checkNotNull(openReadOnlyDatabase(dbFile, passphrase)) { "cannot open previous database $dbFile" }
-      prevDb.use { it.migrateDataTo(currentDatabase).getOrThrow() }
-    }.onFailure { e ->
-      Timber.e(e, "error migrating data from previous database $dbName: ${e.message}")
-    }
-
-    val exhausted = attempt >= LEGACY_MAX_ATTEMPTS
-    val result = when {
-      report.getOrNull()?.isComplete == true -> LegacyMigrationOutcome.Result.COMPLETE
-      report.isSuccess -> if (exhausted) LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP else LegacyMigrationOutcome.Result.PARTIAL_RETRY
-      else -> if (exhausted) LegacyMigrationOutcome.Result.FAILED_GAVE_UP else LegacyMigrationOutcome.Result.FAILED_RETRY
-    }
-    when (result) {
-      LegacyMigrationOutcome.Result.PARTIAL_RETRY, LegacyMigrationOutcome.Result.FAILED_RETRY ->
-        Timber.w("previous database $dbName kept for retry ($result, attempt $attempt): ${report.getOrNull()}")
-
-      else -> {
-        Timber.i("previous database $dbName migrated ($result): ${report.getOrNull()}, move to quarantine...")
-        // A failed move leaves the file in place: the (idempotent) migration simply runs again.
-        runCatching { quarantineLegacyDatabase(dbFile) }
-          .onSuccess { prefs.edit().remove(attemptsKey(dbName)).commit() }
-          .onFailure { e -> Timber.e(e, "failed to quarantine previous database $dbName: ${e.message}") }
-      }
-    }
-    LegacyMigrationOutcome(
-      sourceName = dbName,
-      result = result,
-      report = report.getOrNull(),
-      attempt = attempt,
-      durationMs = System.currentTimeMillis() - startedAt,
-    )
+  suspend fun migrate(dbFile: File, handedOver: HandedOverKinds, itsPassphrase: ByteArray, olderOne: () -> LegacyPassphrase): MigrationReport {
+    val prevDb = checkNotNull(openReadOnlyDatabase(dbFile, itsPassphrase, olderOne)) { "cannot open previous database $dbFile" }
+    return prevDb.use { it.migrateDataTo(currentDatabase, transactions, telemetry, handedOver, accept).getOrThrow() }
   }
+
+  // Before the files in their places: an encrypted database is newer than any other one.
+  val returned = recheckQuarantinedDatabases(
+    databases = checkNotNull(files.first().parentFile),
+    prefs = prefs,
+    appVersion = appVersion,
+    passphrase = passphrase,
+    legacyPassphrase = legacyPassphrase,
+    opens = { file, itsPassphrase -> openReadOnlyDatabase(file, itsPassphrase)?.use { true } == true },
+    migrate = { file, itsPassphrase, handedOver -> migrate(file, handedOver, itsPassphrase) { LegacyPassphrase.None } },
+  )
+  val migrated = migrateLegacyFiles(files, prefs) { dbFile, handedOver -> migrate(dbFile, handedOver, passphrase, legacyPassphrase) }
+  return (returned + migrated).reportingWaitOncePerVersion(prefs, appVersion)
+}
+
+/** Runs [migrate] over those of [files] that are there. One that has nothing more to give is only moved to quarantine, and has no outcome. */
+internal suspend fun migrateLegacyFiles(
+  files: List<File>,
+  prefs: SharedPreferences,
+  migrate: suspend (dbFile: File, handedOver: HandedOverKinds) -> MigrationReport,
+): List<LegacyMigrationOutcome> = files.filter { it.isFile }.mapNotNull { dbFile ->
+  if (HandedOverKinds(prefs, dbFile.name).areAll()) {
+    retire(dbFile, prefs)
+    null
+  } else {
+    migrateLegacyFile(dbFile, prefs) { migrate(dbFile, it) }
+  }
+}
+
+/** One run of [migrate] over [dbFile]: counts the attempt in [prefs] and decides whether the file stays or goes to quarantine. */
+internal suspend fun migrateLegacyFile(
+  dbFile: File,
+  prefs: SharedPreferences,
+  migrate: suspend (handedOver: HandedOverKinds) -> MigrationReport,
+): LegacyMigrationOutcome {
+  val dbName = dbFile.name
+  val startedAt = System.currentTimeMillis()
+  val attempts = prefs.getInt(attemptsKey(dbName), 0)
+  if (attempts >= LEGACY_MAX_ATTEMPTS) return giveUpWithoutRunning(dbFile, prefs, attempts)
+  val attempt = attempts + 1
+  prefs.edit().putInt(attemptsKey(dbName), attempt).commit()
+  // Counted before the run, so that a crash counts.
+  fun uncount() {
+    prefs.edit().putInt(attemptsKey(dbName), attempts).commit()
+  }
+
+  val report: Result<MigrationReport> = undoingIfCancelled(::uncount) {
+    catchingFailure { migrate(HandedOverKinds(prefs, dbName)) }
+  }.onFailure { e ->
+    Timber.e(e, "error migrating data from previous database $dbName: ${e.message}")
+  }
+
+  val waitsForKey = report.exceptionOrNull() as? LegacyPassphraseUnavailableException
+  // Nothing is wrong with the file: giving up on it would lose what the next launch can read.
+  val isAttempt = waitsForKey == null && report.exceptionOrNull()?.saysNothingOfTheFile() != true
+  if (!isAttempt) uncount()
+
+  val result = resultOf(report, isLastAttempt = isAttempt && attempt >= LEGACY_MAX_ATTEMPTS)
+  when (result) {
+    LegacyMigrationOutcome.Result.FAILED_RETRY, LegacyMigrationOutcome.Result.WAITING_FOR_KEY ->
+      Timber.w("previous database $dbName kept for retry ($result, attempt $attempt)")
+
+    else -> {
+      Timber.i("previous database $dbName migrated ($result): ${report.getOrNull()}, move to quarantine...")
+      retire(dbFile, prefs)
+    }
+  }
+  return LegacyMigrationOutcome(
+    sourceName = dbName,
+    result = result,
+    report = report.getOrNull(),
+    attempt = if (isAttempt) attempt else 0,
+    durationMs = System.currentTimeMillis() - startedAt,
+    cause = waitsForKey,
+  )
+}
+
+private fun resultOf(report: Result<MigrationReport>, isLastAttempt: Boolean): LegacyMigrationOutcome.Result = when {
+  report.exceptionOrNull() is LegacyPassphraseUnavailableException -> LegacyMigrationOutcome.Result.WAITING_FOR_KEY
+  report.isFailure && isLastAttempt -> LegacyMigrationOutcome.Result.FAILED_GAVE_UP
+  report.isFailure -> LegacyMigrationOutcome.Result.FAILED_RETRY
+  report.getOrNull()?.isComplete == true -> LegacyMigrationOutcome.Result.COMPLETE
+  else -> LegacyMigrationOutcome.Result.PARTIAL_RETRY
+}
+
+/** The earlier runs never ended, e.g. the file takes the process down: one more would do the same, at every launch. */
+private fun giveUpWithoutRunning(dbFile: File, prefs: SharedPreferences, attempts: Int): LegacyMigrationOutcome {
+  Timber.w("previous database ${dbFile.name}: $attempts runs, none has ended; move to quarantine...")
+  retire(dbFile, prefs)
+  return LegacyMigrationOutcome(dbFile.name, LegacyMigrationOutcome.Result.FAILED_GAVE_UP, report = null, attempt = attempts, durationMs = 0)
+}
+
+/** Runs [block]; a cancellation, which is neither a success nor a failure, calls [undo] on its way out. */
+internal inline fun <T> undoingIfCancelled(undo: () -> Unit, block: () -> T): T = try {
+  block()
+} catch (e: CancellationException) {
+  undo()
+  throw e
+}
+
+/** The records were not written down, or the disk is full: a later run may well succeed with the same file. */
+internal fun Throwable.saysNothingOfTheFile(): Boolean =
+  this is RecordsNotAcceptedException || generateSequence(this) { it.cause }.take(MAX_CAUSES).any { it is SQLiteFullException }
+
+private const val MAX_CAUSES = 8
+
+/** Nothing more is expected of [dbFile]. If it cannot be moved to quarantine, later launches try only that and do not read it again. */
+private fun retire(dbFile: File, prefs: SharedPreferences) {
+  val handedOver = HandedOverKinds(prefs, dbFile.name)
+  val wasRead = handedOver.get().isNotEmpty()
+  catchingFailure {
+    // Written before the move: whatever cuts it off, a database that has been read is not taken for an unread one.
+    quarantineLegacyDatabase(dbFile) { target -> if (wasRead && dbFile.name in ENCRYPTED_DATABASE_PREV_NAMES) QuarantineMark(prefs, target.name).read() }
+  }
+    .onSuccess {
+      prefs.edit().remove(attemptsKey(dbFile.name)).commit()
+      handedOver.forget()
+    }
+    .onFailure { e ->
+      handedOver.add(LegacyKind.entries.toSet())
+      Timber.e(e, "failed to quarantine previous database ${dbFile.name}: ${e.message}")
+    }
 }
 
 /**
- * Moves [dbFile] and its SQLite side files into `<databases>/legacy-migrated/`. Replaces a previous
- * quarantined copy of the same name. Falls back to copy + delete when a rename is not possible.
+ * Moves [dbFile] and its SQLite side files into `<databases>/legacy-migrated/`, to a name that no file there has: what is in
+ * quarantine is never replaced. Falls back to copy + delete when a rename is not possible.
+ *
+ * @param beforeMove is told where the database goes
  */
-internal fun quarantineLegacyDatabase(dbFile: File) {
+internal fun quarantineLegacyDatabase(dbFile: File, beforeMove: (target: File) -> Unit = {}) {
   val dir = File(dbFile.parentFile, LEGACY_QUARANTINE_DIR)
   if (!dir.exists()) check(dir.mkdirs() || dir.exists()) { "failed to create quarantine dir $dir" }
-  listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+  val target = freeName(dir, dbFile.name)
+  beforeMove(target)
+  SQLITE_FILE_SUFFIXES.forEach { suffix ->
     val source = File(dbFile.path + suffix)
     if (!source.exists()) return@forEach
-    val target = File(dir, source.name)
-    if (target.exists()) target.delete()
-    if (!source.renameTo(target)) {
-      source.copyTo(target, overwrite = true)
+    val moved = File(target.path + suffix)
+    if (!source.renameTo(moved)) {
+      source.copyTo(moved)
       source.delete()
     }
-    Timber.i("quarantined $source → $target")
+    Timber.i("quarantined $source → $moved")
   }
 }
 
-internal suspend fun MigrationDbSource.migrateDataTo(currentDatabase: PwsDatabase): Result<MigrationReport> =
-  kotlin.runCatching {
-    Timber.i("found previous database $path ($version), migrate user data to...")
-    val dataProviders = listOf(PwsDb1xDataProvider(this), PwsDb2xDataProvider(this))
-    val dataProvider = dataProviders.find { this.version in it.dbVersions }
-    checkNotNull(dataProvider) { "no data provider found for database version $version" }
+private val SQLITE_FILE_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
 
-    // Phase 1: install books from old DB if the target DB has no books yet.
-    // This ensures (bookId, songNumber) lookups in Phase 2 can succeed even when
-    // onboarding has not yet run (e.g. after a silent APK update on a device that
-    // had one of the legacy named databases). The app shell runs this migration strictly before
-    // seeding built-in books, so on an upgrade the target is still empty here.
-    if (currentDatabase.bookDao().count() == 0) {
-      val books = dataProvider.getBooks().getOrDefault(emptyList())
-      Timber.i("installing ${books.size} books from old DB $path into empty target DB...")
-      currentDatabase.withTransaction {
-        // Insert all unique songs first — avoids CASCADE-delete of song_numbers that would
-        // occur if we inserted songs per-book using REPLACE and the same song appears in
-        // multiple books (replacing a song deletes its song_number rows via ON DELETE CASCADE).
-        val allSongs = books.flatMap { it.songs }.distinctBy { it.id }
-        currentDatabase.songDao().insertOrReplace(allSongs)
+/** `<name>`, else `<name>.2`, `<name>.3`…: free with all its side files, or a `-wal` of another database would be read as part of this one. */
+private fun freeName(dir: File, name: String): File = generateSequence(1) { it + 1 }
+  .map { File(dir, if (it == 1) name else "$name.$it") }
+  .first { candidate -> SQLITE_FILE_SUFFIXES.none { File(candidate.path + it).exists() } }
 
-        for (bookData in books) {
-          if (currentDatabase.bookDao().getById(bookData.book.id) != null) continue
-          currentDatabase.bookDao().update(bookData.book)
-          currentDatabase.bookStatisticDao().upsert(bookData.bookStatistic)
-          for (sn in bookData.songNumbers) {
-            runCatching { currentDatabase.songNumberDao().insert(sn) }
-              .onFailure { e -> Timber.w("skip duplicate song number ${sn.bookId}#${sn.number}: ${e.message}") }
-          }
-          currentDatabase.installedBookDao().upsert(bookData.installedBook)
-        }
-      }
-      Timber.i("books installed from old DB $path")
-    }
+/** One old database: its books into an empty [currentDatabase], its records to [accept]; see [handOverUserData]. */
+internal suspend fun MigrationDbSource.migrateDataTo(
+  currentDatabase: PwsDatabase,
+  transactions: TransactionRunner,
+  telemetry: Telemetry,
+  handedOver: HandedOverKinds,
+  accept: suspend (Backup) -> Unit,
+): Result<MigrationReport> = catchingFailure {
+  Timber.i("found previous database $path ($version), migrate user data to...")
+  val dataProviders = listOf(PwsDb1xDataProvider(this), PwsDb2xDataProvider(this))
+  val dataProvider = dataProviders.find { this.version in it.dbVersions }
+  checkNotNull(dataProvider) { "no data provider found for database version $version" }
+  val sourceName = File(path).name
 
-    // Phase 2: migrate user data (favorites, history, edited songs, tags). Every step is
-    // idempotent, so a retry after a partial run (see migrateDataFromPrevDatabase) only adds what
-    // could not be matched before.
-    val favorites = dataProvider.getFavorites()
-    val history = dataProvider.getHistory()
-    val editedSongs = dataProvider.getEditedSongs()
-    val tags = dataProvider.getTags()
-
-    suspend fun getSongNumberEntities(songNumbers: List<SongNumber>) =
-      songNumbers
-        .groupBy { it.bookId }
-        .mapValues { (_, values) -> values.map { it.number }.distinct() }
-        .flatMap { (bookId, sn) -> currentDatabase.songNumberDao().getByBookIdAndSongNumbers(bookId, sn) }
-
-    // upsert favorites
-    Timber.i("upsert favorites from $path...")
-    val favoritesCount = favorites.getOrNull()?.distinct()?.let { songNumbers ->
-      val songNumberIds = getSongNumberEntities(songNumbers).map { it.id }
-      val countUpserted = songNumberIds.map { id ->
-        runCatching {
-          currentDatabase.favoriteDao().addToFavorites(id)
-        }.onFailure { e -> Timber.e("error upserting song $id to favorite: ${e.message}") }
-      }.count { it.isSuccess }
-      Timber.i("$countUpserted of ${songNumbers.size} favorites upserted")
-      MigrationCount(found = songNumbers.size, migrated = countUpserted)
-    }
-
-    // upsert history; rows already present (same song, same access time) are kept as they are
-    val historyCount = history.getOrNull()?.distinct()?.let { historyItems ->
-      val existing = currentDatabase.historyDao().getAllFlow().first()
-        .mapTo(HashSet()) { Triple(it.bookId, it.songId, it.accessTimestamp) }
-      val results = historyItems.map { item ->
-        val songNumberId =
-          currentDatabase.songNumberDao().getByBookIdAndSongNumber(item.songNumber.bookId, item.songNumber.number)?.id
-            ?: return@map false
-        if (Triple(songNumberId.bookId, songNumberId.songId, item.timestamp) in existing) return@map true
-        runCatching {
-          currentDatabase.historyDao().insert(HistoryEntity(songNumberId, accessTimestamp = item.timestamp))
-        }.onFailure { e -> Timber.e("error upserting history item $item to history: ${e.message}") }
-          .isSuccess
-      }
-      Timber.i("${results.count { it }} of ${historyItems.size} history records present")
-      MigrationCount(found = historyItems.size, migrated = results.count { it })
-    }
-
-    // upsert edited songs
-    val editedSongsCount = editedSongs.getOrNull()?.distinctBy { it.number }?.let { songs ->
-      val songIdBySongNumber =
-        getSongNumberEntities(songs.map { it.number }).associate { SongNumber(it.bookId, it.number) to it.songId }
-      val songChangeBySongId =
-        songs.mapNotNull { change ->
-          val songId = songIdBySongNumber[change.number]
-          songId?.let { it to change }
-        }.toMap()
-      val updatedSongIds = songChangeBySongId.filter { (songId, change) ->
-        runCatching {
-          val song = checkNotNull(currentDatabase.songDao().getById(songId)) { "song $songId not found" }
-          currentDatabase.songDao()
-            .update(song.copy(lyric = change.lyric, bibleRef = change.bibleRef, tonalities = change.tonalities, edited = true))
-        }.onFailure { e -> Timber.e("error updating song #$songId (${change.number}): ${e.message}") }
-          .isSuccess
-      }.keys
-      Timber.i("${updatedSongIds.size} songs has been updated")
-      // Counted per legacy (book, number) entry — one edited song is listed once per book it is in.
-      MigrationCount(found = songs.size, migrated = songs.count { songIdBySongNumber[it.number] in updatedSongIds })
-    }
-
-    // upsert tags; counted as tag↔song links
-    val tagsCount = tags.getOrNull()?.let { allTags ->
-      val songNumbersByTagId = allTags.associate { t -> t.id to t.songNumbers.flatMap { (bookId, numbers) -> numbers.map { SongNumber(bookId, it) } } }
-      val allSongNumbers = songNumbersByTagId.values.flatten().distinct()
-      val songIdBySongNumber = getSongNumberEntities(allSongNumbers).associate { SongNumber(it.bookId, it.number) to it.songId }
-      val predefinedTags = allTags.filter { it.predefined }
-      val customTags = allTags - predefinedTags.toSet()
-      val found = songNumbersByTagId.values.sumOf { it.size }
-      var migrated = 0
-      val customSongIdsByTagId =
-        customTags.mapNotNull { tag ->
-          runCatching {
-            val existingTag = currentDatabase.tagDao().getAllByName(tag.name).firstOrNull()
-            val targetTagId =
-              if (existingTag != null) {
-                Timber.d("existing custom tag '${tag.name}' (${existingTag.id}) found, update tag color")
-                currentDatabase.tagDao().update(existingTag.copy(color = tag.color))
-                existingTag.id
-              } else {
-                val tagId = currentDatabase.tagDao().getNextCustomTagId()
-                currentDatabase.tagDao().insert(TagEntity(id = tagId, name = tag.name, color = tag.color, priority = 1000, predefined = false))
-                Timber.d("new custom tag '${tag.name}' created: $tagId")
-                tagId
-              }
-            targetTagId to (songNumbersByTagId[tag.id] ?: emptyList())
-          }.onFailure { e -> Timber.e("error upserting  custom tag ${tag.name}: ${e.message}") }
-            .getOrNull()
-        }
-      // Predefined tags normally arrive with book bundles; one the new database does not have yet is
-      // created from the legacy row, so the user's links to it are not lost to the foreign key.
-      val predefinedSongIdsByTagId =
-        predefinedTags.mapNotNull { tag ->
-          runCatching {
-            val targetTagId =
-              currentDatabase.tagDao().getById(tag.id)?.id
-                ?: currentDatabase.tagDao().getAllByName(tag.name).firstOrNull()?.id
-                ?: tag.id.also {
-                  currentDatabase.tagDao().insert(TagEntity(id = tag.id, name = tag.name, color = tag.color, priority = 0, predefined = true))
-                  Timber.d("predefined tag '${tag.name}' (${tag.id}) created from the previous database")
-                }
-            targetTagId to (songNumbersByTagId[tag.id] ?: emptyList())
-          }.onFailure { e -> Timber.e("error upserting predefined tag ${tag.name}: ${e.message}") }
-            .getOrNull()
-        }
-      (customSongIdsByTagId + predefinedSongIdsByTagId).forEach { (tagId, songNumbers) ->
-        val matched = songNumbers.filter { it in songIdBySongNumber }
-        val tagEntities = matched.mapNotNull { songIdBySongNumber[it] }.distinct().map { SongTagEntity(it, tagId) }
-        runCatching {
-          currentDatabase.songTagDao().insertIfMissing(tagEntities)
-        }.onSuccess { migrated += matched.size }
-          .onFailure { e -> Timber.e("error inserting ${tagEntities.size} tag entities for tag $tagId: ${e.message}") }
-      }
-      Timber.i("$migrated of $found tag links upserted")
-      MigrationCount(found = found, migrated = migrated)
-    }
-
-    // A kind that could not be read fails the whole run (after the other kinds were migrated), so
-    // the source file is kept and the migration retried.
-    favorites.getOrThrow()
-    history.getOrThrow()
-    editedSongs.getOrThrow()
-    tags.getOrThrow()
-    MigrationReport(
-      favorites = checkNotNull(favoritesCount),
-      history = checkNotNull(historyCount),
-      editedSongs = checkNotNull(editedSongsCount),
-      tags = checkNotNull(tagsCount),
-    )
+  // Only into a database without books. The app shell runs this migration strictly before seeding built-in books, so on an
+  // upgrade the target is still empty here.
+  if (currentDatabase.bookDao().count() == 0) {
+    installLegacyBooks(sourceName, dataProvider, RoomLegacyBooksTarget(currentDatabase), transactions, telemetry)
   }
+  val records = dataProvider.handOverUserData(sourceName, handedOver, telemetry, accept)
+  // Last: if the count fails, the records are safe, and the next launch only moves the file away.
+  currentDatabase.reportOf(records, handedOver.skipped())
+}
+
+/** How many of [records] have their song here. An edited song is counted under each of its numbers, a tag as its songs. */
+private suspend fun PwsDatabase.reportOf(records: Backup, skipped: Int): MigrationReport {
+  val favorites = records.favorites.orEmpty()
+  val history = records.history.orEmpty().map { it.songNumber }
+  val songs = records.songs.orEmpty().map { it.number }
+  val tags = records.tags.orEmpty().flatMap { it.songs }
+  val present = (favorites + history + songs + tags).groupBy({ it.bookId }, { it.number }).flatMap { (bookId, numbers) ->
+    // SQLite limits the number of parameters of one query.
+    numbers.distinct().chunked(NUMBERS_IN_QUERY).flatMap { songNumberDao().getByBookIdAndSongNumbers(bookId, it) }
+  }.mapTo(HashSet()) { SongNumber(it.bookId, it.number) }
+  fun count(numbers: List<SongNumber>) = MigrationCount(found = numbers.size, migrated = numbers.count { it in present })
+  return MigrationReport(favorites = count(favorites), history = count(history), editedSongs = count(songs), tags = count(tags), skipped = skipped)
+}
+
+private const val NUMBERS_IN_QUERY = 500
