@@ -8,9 +8,8 @@ import io.github.alelk.pws.database.security.KeyManager
 import io.github.alelk.pws.database.security.LegacyPassphrase
 import io.github.alelk.pws.domain.core.transaction.TransactionRunner
 import io.github.alelk.pws.domain.telemetry.Telemetry
+import io.github.alelk.pws.portable.model.Backup
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -71,46 +70,36 @@ object PwsDatabaseProvider {
     .withPwsSchema()
     .build()
 
-  private val legacyMigrationMutex = Mutex()
-
   /**
-   * Migrates user data from legacy database files (older app versions / the RuStore fork) into
-   * the open database. Must run on a background thread, once at app start **before** anything installs
-   * books (seeding, onboarding, pending backup restore) — see `LegacyMigrationGate` in the shell.
+   * Migrates user data from legacy database files (older app versions / the RuStore fork): their books into the open database, if it
+   * has none, and the user's records to [accept]. Must run on a background thread, once at app start **before** anything
+   * installs books (seeding, onboarding, pending backup restore) — see `LegacyMigrationGate` in the shell.
    * Throws when the database is not open.
    *
    * The books of an old database go into the current one in one transaction of [transactions], which must be that of the open
    * database; books that cannot be read are reported to [telemetry].
    *
-   * [countAttempt] = `true` for the startup run (bounded by the retry cap); pass `false` for the
-   * extra retries triggered by a book install, see [hasPendingLegacyMigration]. Runs are serialised.
-   *
-   * @return one outcome per legacy file found (empty when there is nothing to migrate).
+   * @param accept keeps the records until their books are installed; it must throw if it has not written them down, because
+   * after it the old file goes to quarantine and is not read any more
+   * @return one outcome per legacy file read (empty when there is nothing to migrate).
    */
   suspend fun runLegacyMigration(
     context: Context,
     transactions: TransactionRunner,
     telemetry: Telemetry,
-    countAttempt: Boolean = true,
-  ): List<LegacyMigrationOutcome> = legacyMigrationMutex.withLock {
-    if (!hasPendingLegacyDatabase(context)) return@withLock emptyList()
+    accept: suspend (Backup) -> Unit,
+  ): List<LegacyMigrationOutcome> {
     val current = opened
-    migrateDataFromPrevDatabase(
+    return migrateDataFromPrevDatabase(
       context = context,
       currentDatabase = current.database,
       passphrase = current.passphrase,
       transactions = transactions,
       telemetry = telemetry,
       legacyPassphrase = { door?.keys?.invoke()?.legacyPassphrase() ?: LegacyPassphrase.None },
-      countAttempt = countAttempt,
+      accept = accept,
     )
   }
-
-  /**
-   * True while a legacy database file is still waiting (e.g. a previous run could not match
-   * records of books that were not installed yet). Cheap: file existence checks only.
-   */
-  fun hasPendingLegacyMigration(context: Context): Boolean = hasPendingLegacyDatabase(context)
 
   const val DATABASE_NAME = "pws.db"
 }

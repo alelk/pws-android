@@ -44,7 +44,8 @@ Single owner of:
 - **Preferences** via Jetpack DataStore (`ThemePreferences`)
 - **External-action implementations** (`platform/`: anything that needs `Context`, `Intent`, Android APIs)
 - **Backup/restore**: `BackupManager` (pws-core export / restore use cases), `PwsBackupAgent` (Android Backup), `PendingRestore` (applies
-  the copy from the old phone and a manual import book by book; every exported copy is the database plus what still waits there), `SafetyCopy`
+  the copy from the old phone, a manual import and the records of an older database book by book; every exported copy is the database
+  plus what still waits there), `SafetyCopy`
   (the same YAML kept next to the database, written after the user leaves the app); the YAML format is `BackupService` of `:portable-data`
 - **Flavor-specific code** (donation flows, store-specific bits)
 
@@ -59,7 +60,7 @@ bundles (see [`data-security.md`](data-security.md)).
 | Passphrase (per device)   | `KeyManager` → Keystore AES-GCM key, ciphertext in `SharedPreferences`           |
 | Bundle decryption key     | `DbKeyConfig` → XOR-obfuscated `BuildConfig`                                     |
 | File that does not open   | `SelfHealingOpenHelperFactory` + `discardHalfCreatedDatabase`                    |
-| Legacy migration          | `migrateDataFromPrevDatabase()` (user data of older database files)              |
+| Legacy migration          | `migrateDataFromPrevDatabase()`, `getUserData()` → `Backup`                     |
 | Legacy read               | `openReadOnlyDatabase()` (plain SQLite, then SQLCipher)                          |
 | Schema/DAO                | (lives in `pws-core:data:db-room`)                                               |
 
@@ -72,7 +73,8 @@ bundles (see [`data-security.md`](data-security.md)).
 1. No database file, but a safety copy → the copy goes to `PendingRestore`. Before the opening, which creates the file. If it cannot be
    handed over, the database is not opened.
 2. `PwsDatabaseProvider.open` and one query.
-3. `PendingRestore.prepare()`, the flavor's tasks, the migration of older databases.
+3. `PendingRestore.prepare()`, the flavor's tasks, the migration of older databases: their books go into an empty database, the user's
+   records to `PendingRestore`. If there was an old database, `PendingRestore.apply()` at once: the first screen has its records.
 4. `LegacyMigrationGate` opens — even if 3 has failed — and the state becomes `Ready`.
 
 | State                 | `MainActivity` shows                    | `PwsBackupAgent.onBackup`                       |

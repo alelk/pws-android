@@ -60,7 +60,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ThemePreferences.kt              DataStore keys / serialisers
   BackupManager.kt                 export / restore of user data
   PwsBackupAgent.kt                Android Backup agent
-  PendingRestore.kt                applies the copy from the old phone and a manual import book by book
+  PendingRestore.kt                applies the copy from the old phone, a manual import and the records of an older database book by book
   SafetyCopy.kt                    copy of the user's data next to the database, for when its file is lost
   telemetry/                       AppMetrica adapter, consent
   CatchingFailure.kt               the module's one catching helper (cancellation rethrown first)
@@ -78,7 +78,8 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   DatabaseFiles.kt                 the database file and its directory; sets a database aside in unopened/
   SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
-  migrateDataFromPrevDatabase.kt   user data from legacy database files
+  migrateDataFromPrevDatabase.kt   legacy database files: attempts, quarantine
+  LegacyUserData.kt                the user's records of a legacy database as a Backup, handed over to the pending restore
   openReadOnlyDatabase.kt          read-only access to legacy DB files
   MigrationDbSource.kt             one read interface over both SQLite drivers
   DbKeyConfig.kt                   XOR-obfuscated BuildConfig content key reconstruction

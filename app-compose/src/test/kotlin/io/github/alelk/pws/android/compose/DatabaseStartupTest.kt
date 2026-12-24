@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import io.github.alelk.pws.android.compose.architecture.scanFiles
 import io.github.alelk.pws.database.DatabaseFailure
 import io.github.alelk.pws.database.DatabaseOpening
+import io.github.alelk.pws.database.LegacyMigrationOutcome
 import io.github.alelk.pws.domain.telemetry.Telemetry
 import io.github.alelk.pws.portable.model.Backup
 import io.kotest.assertions.assertSoftly
@@ -85,6 +86,23 @@ class DatabaseStartupTest :
         notTaken.onRestoreLater = {}
         notTaken.launch()
         notTaken.steps shouldBe listOf("restore later", "restore later", "open", "prepare", "flavor", "migrate")
+      }
+    }
+
+    test("what the migration has brought is applied before the first screen and the gate, also when the file stays") {
+      runTest {
+        val results = listOf(LegacyMigrationOutcome.Result.COMPLETE, LegacyMigrationOutcome.Result.PARTIAL_RETRY, LegacyMigrationOutcome.Result.FAILED_RETRY)
+        results.forEach { result ->
+          val app = App(this).apply { migrated = listOf(LegacyMigrationOutcome("pws.3.0.0.db", result, report = null, attempt = 1, durationMs = 1)) }
+          var before: Pair<DatabaseState, Boolean>? = null
+          app.onApply = { before = app.startup.state.value to app.gate.isCompleted }
+          app.launch()
+          withClue(result) {
+            app.steps shouldBe listOf("open", "prepare", "flavor", "migrate", "apply")
+            before shouldBe (DatabaseState.Opening to false)
+            app.startup.state.value shouldBe DatabaseState.Ready
+          }
+        }
       }
     }
 
@@ -499,6 +517,8 @@ private class App(
   private var isSetAside = false
   var onFlavorTasks: () -> Unit = {}
   var onMigrate: suspend () -> Unit = {}
+  var migrated: List<LegacyMigrationOutcome> = emptyList()
+  var onApply: () -> Unit = {}
 
   private val job = SupervisorJob()
 
@@ -540,7 +560,11 @@ private class App(
       migrateLegacyDatabases = {
         steps += "migrate"
         onMigrate()
-        emptyList()
+        migrated
+      },
+      applyPendingRestore = {
+        steps += "apply"
+        onApply()
       },
     ),
     migrationDone = gate,

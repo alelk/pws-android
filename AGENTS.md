@@ -78,7 +78,8 @@ This repo only owns Android-specific glue. Anything platform-agnostic belongs in
 - **Database:** Room provider lives in `:data:db-android`, schema/DAOs/repos in `pws-core` (
   `:data:db-room`, `:data:repo-room`).
 - **Startup:** `DatabaseStartup` (started by `PwsComposeApplication`, repeated by "try again") hands over a safety copy when there is no
-  database file, opens the database, prepares `PendingRestore`, runs the legacy migration, opens `LegacyMigrationGate` — in this order.
+  database file, opens the database, prepares `PendingRestore`, runs the legacy migration, applies what it has brought, opens
+  `LegacyMigrationGate` — in this order.
   `single<PwsDatabase>` gives only a database that is already open and throws before that. "Start afresh" (`DatabaseStartup.startAfresh`, only
   after the user's confirmation) hands the safety copy over, moves `pws.db*` to `databases/unopened/<time>/`, makes a new passphrase and runs the same startup.
 - **DB security:** SQLCipher + Android Keystore — see [
@@ -125,7 +126,7 @@ app-compose/src/main/kotlin/io/github/alelk/pws/android/compose/
   ├ BackupManager.kt             export (database + what waits for its books) / restore of user data (pws-core use cases)
   ├ PwsBackupAgent.kt            Android Backup: writes the YAML copy (nothing unless the database is ready), on restore only stores it
   ├ SafetyCopy.kt                 filesDir/user_data_safety_copy.yaml: the data next to the database, written after leaving the app
-  ├ PendingRestore.kt            copy from the old phone, manual import: applied book by book (files: see its KDoc)
+  ├ PendingRestore.kt            copy from the old phone, manual import, records of an old database: applied book by book (files: see its KDoc)
   ├ LegacyMigrationGate.kt       barrier: nothing installs books or restores data before the legacy migration
   ├ CatchingFailure.kt           the module's one catching helper
   ├ telemetry/                   AppMetrica adapter; exception messages are stripped (WithoutMessages.kt)
@@ -138,7 +139,8 @@ data/db-android/src/main/kotlin/io/github/alelk/pws/database/
   ├ DatabaseFiles.kt             the database file and its directory; sets a database aside in unopened/ and settles a move that was cut off
   ├ SelfHealingOpenHelperFactory.kt  discards a half-created database and opens again, once
   ├ discardHalfCreatedDatabase.kt    deletes only a file whose schema creation never finished
-  ├ migrateDataFromPrevDatabase.kt   user data from legacy database files; they are quarantined, not deleted
+  ├ migrateDataFromPrevDatabase.kt   legacy database files: attempts, quarantine (never deleted)
+  ├ LegacyUserData.kt            the user's records of a legacy database → Backup → the pending restore of the shell
   ├ LegacyBooksInstallation.kt   the books of a legacy database: into an empty current one, in one transaction
   ├ CatchingFailure.kt           the module's one catching helper
   ├ openReadOnlyDatabase.kt      read-only access to legacy DB files (plain SQLite, then SQLCipher)

@@ -240,14 +240,14 @@ base64 release.jks | xclip -selection clipboard
 
 Смотреть в AppMetrica (срез `flavor = rustore`):
 
-| Сигнал                                                                    | Норма                                                                                 | Тревога                                                                           |
-|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| crash-free users                                                          | как у ru-сборки                                                                       | заметно ниже                                                                      |
-| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `partial_retry` / `*_gave_up`; non-fatal `legacy_migration_gave_up` |
-| `entitlement_resolved`                                                    | доли `lifetime` / `subscription` ≠ 0 и сопоставимы с числом покупок в консоли RuStore | `lifetime`+`subscription` ≈ 0                                                     |
-| non-fatal `entitlement_read_failed` / `entitlement_bad_subscription_date` | единичные                                                                             | массово                                                                           |
-| non-fatal `entitlement_unknown_timeout`                                   | нет                                                                                   | есть                                                                              |
-| `premium_upsell_shown` (`mode=coming_soon`, по `feature`)                 | —                                                                                     | — (продуктовая метрика)                                                           |
+| Сигнал                                                                    | Норма                                                                                 | Тревога                                                                                       |
+|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| crash-free users                                                          | как у ru-сборки                                                                       | заметно ниже                                                                                  |
+| `legacy_migration`                                                        | почти всё `complete`                                                                  | заметная доля `failed_*`; non-fatal `legacy_migration_gave_up`, `legacy_records_not_accepted` |
+| `entitlement_resolved`                                                    | доли `lifetime` / `subscription` ≠ 0 и сопоставимы с числом покупок в консоли RuStore | `lifetime`+`subscription` ≈ 0                                                                 |
+| non-fatal `entitlement_read_failed` / `entitlement_bad_subscription_date` | единичные                                                                             | массово                                                                                       |
+| non-fatal `entitlement_unknown_timeout`                                   | нет                                                                                   | есть                                                                                          |
+| `premium_upsell_shown` (`mode=coming_soon`, по `feature`)                 | —                                                                                     | — (продуктовая метрика)                                                                       |
 
 ### План отката (T-H03)
 

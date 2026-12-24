@@ -27,8 +27,9 @@ import kotlin.coroutines.CoroutineContext
 
 /**
  * The user's data that has not been applied yet, because its books are not installed: the copy from the old phone (plan
- * 2026-12-23, step 17) and what a manual import has brought for missing books (step 19.5). Only a folder and lambdas — no Android,
- * so its locks (`PendingRestoreTest`, `PendingRestoreSafetyTest`, `PendingRestoreImportTest`) run on a plain JVM.
+ * 2026-12-23, step 17), what a manual import has brought for missing books (step 19.5), the records of a database of an older version
+ * (step 21.3). Only a folder and lambdas — no Android, so its locks (`PendingRestoreTest`, `PendingRestoreSafetyTest`,
+ * `PendingRestoreImportTest`, `LegacyRecordsAtFirstLaunchTest`) run on a plain JVM.
  *
  * Every record is applied **once**, when its book is installed; after that the phone is right and the copy is not.
  * No copy is ever deleted or overwritten while it is the only one. Files (all in the app's `filesDir`):

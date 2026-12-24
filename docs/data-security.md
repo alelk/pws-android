@@ -114,7 +114,7 @@ that opens without a key is carried.
 | database | `pws.db` `pws.db-journal` `pws.db-wal` `pws.db-shm` | the database, encrypted with the passphrase of this phone | no: the only copy of the user's data | excluded |
 | database | `pws.3.2.3.db` `pws.3.2.3.db-journal` `pws.3.2.3.db-wal` `pws.3.2.3.db-shm` | the database of 3.2.x that waits to be migrated, encrypted with the same passphrase | no: not migrated yet | excluded |
 | database | `pws.0.9.1.db` `pws.0.9.1.db-journal` `pws.0.9.1.db-wal` `pws.0.9.1.db-shm` `pws.1.1.0.db` `pws.1.1.0.db-journal` `pws.1.1.0.db-wal` `pws.1.1.0.db-shm` `pws.1.2.0.db` `pws.1.2.0.db-journal` `pws.1.2.0.db-wal` `pws.1.2.0.db-shm` `pws.1.8.0.db` `pws.1.8.0.db-journal` `pws.1.8.0.db-wal` `pws.1.8.0.db-shm` `pws.2.0.0.db` `pws.2.0.0.db-journal` `pws.2.0.0.db-wal` `pws.2.0.0.db-shm` `pws.2.3.0.db` `pws.2.3.0.db-journal` `pws.2.3.0.db-wal` `pws.2.3.0.db-shm` `pws.3.0.0.db` `pws.3.0.0.db-journal` `pws.3.0.0.db-wal` `pws.3.0.0.db-shm` | databases of older versions and of the RuStore fork that wait to be migrated, **plain SQLite** | no: not migrated yet | yes: they open without a key, and the new phone migrates them as this one would have |
-| database | `legacy-migrated` | migrated databases of older versions, and those given up after 5 attempts; the app never reads them | only by a decision of the owner (step 21) | excluded |
+| database | `legacy-migrated` | databases of older versions whose records have been handed over, and those given up after 5 attempts; the app never reads them | only by a decision of the owner (step 21) | excluded |
 | database | `unopened` | databases set aside by "Start afresh" and copies of the file of the passphrase; the app never reads them | only by a decision of the owner | excluded |
 | database | `unopened/moving` | a database while it is being set aside | no | with its directory |
 | database | `MetricsEvent.db` | RuStore SDK: its metrics | yes | yes |
@@ -123,7 +123,7 @@ that opens without a key is carried.
 | sharedpref | `SecureLocalUserId.xml` `SecureLocalUserId.xml.bak` | RuStore Pay SDK: a user id, encrypted with a Keystore key of its own | by the SDK | excluded |
 | sharedpref | `pws_seed_books.xml` `pws_seed_books.xml.bak` | which preinstalled books are already in `pws.db`; a database without a single one is seeded again whatever it says | yes, with the database | excluded |
 | sharedpref | `pws_database_open.xml` | failed openings of the database in a row | yes | yes |
-| sharedpref | `pws_legacy_migration.xml` | attempts of the migration of older databases | yes | yes |
+| sharedpref | `pws_legacy_migration.xml` `pws_legacy_migration.xml.bak` | the migration of older databases: attempts, and which records of a file that is still in its place are already in `pws.db` or in the pending restore; on another phone they are not, and the file must be read whole | while no old database is in its place | excluded |
 | sharedpref | `pws_donation.xml` | when the user was asked for a donation | yes | yes |
 | sharedpref | `pws_telemetry.xml` | the user's answer about telemetry | no | yes |
 | sharedpref | `pws_catalog_source.xml` | which mirror of the book catalog answered | yes | yes |
@@ -143,7 +143,7 @@ About the exclusions:
   in it. For a file in `database` Android adds `-journal` and `-wal` by itself, not `-shm`; the table names all of them. Seen in the
   classes of the framework, `FullBackup.BackupScheme` and `BackupAgent` of Android 14 and 17 (the Robolectric `android-all` jars).
 - `legacy-migrated/` also holds plain SQLite files. They are excluded all the same: the app never reads them there, so on a new phone
-  they would only be dead weight. What did not match of a file given up on stays on the old phone alone.
+  they would only be dead weight. What could not be read of a file given up on stays on the old phone alone.
 - The names of the SDK files are read from their classes (RuStore Pay 11.1.0, AppMetrica 8.5.1), not seen on a device.
 - The key/value cloud backup is not touched by these rules: it sends only the YAML that `PwsBackupAgent.onBackup` writes. The rules
   are read by `onFullBackup` and by the restore of a full backup, and the agent overrides neither. Whether device-to-device transfer of
@@ -155,10 +155,22 @@ About the exclusions:
 
 Older versions and the RuStore fork used other file names (`DATABASE_PREV_NAMES` in `migrateDataFromPrevDatabase.kt`): plain
 SQLite, and `pws.3.2.3.db` encrypted with the device passphrase: the present one is tried first, then v1. While v1 is there
-and cannot be read, the file waits and no attempt is counted. At startup, before anything installs books, their user data is
-copied into `pws.db`. A source file is not deleted: it is moved to `databases/legacy-migrated/` once everything has matched,
-or after 5 attempts.
+and cannot be read, the file waits and no attempt is counted. The migration runs at startup, before anything installs books:
+
+1. the books of the old database go into `pws.db`, if it has none;
+2. the user's records — edited songs, favorites, history, tags — are written into the pending restore (`PendingRestore.add`, plain
+   YAML). What waits there already is newer and wins;
+3. the file is moved to `databases/legacy-migrated/`, never deleted. Only after 2: from now on nobody reads it;
+4. the records of the installed books are applied before the first screen, the others when their books are installed. The phone is
+   right where it already has something (`RestorePolicy.KeepExisting`).
+
+| What fails | What happens |
+|---|---|
+| 2: the disk is full | the file stays, no attempt is counted, the next launch tries again |
+| the file does not open, a kind of records cannot be read | the other kinds go on to 2, once; the file stays; after 5 attempts it goes to `legacy-migrated/` |
+| 3 | `pws_legacy_migration` remembers that the records have been handed over; later launches only try to move the file |
+| the process dies before 3 | the next launch does 2 again: nothing has been applied yet, so nothing removed comes back |
 
 ---
 
-Last reviewed: 2026-12-24 (user data safety, stage 20.6)
+Last reviewed: 2026-12-24 (user data safety, stage 21.3)

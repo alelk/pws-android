@@ -24,6 +24,8 @@
         <!-- Tells what is in pws.db, so it goes where the database goes. -->
         <exclude domain="sharedpref" path="pws_seed_books.xml" />
         <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
+        <exclude domain="sharedpref" path="pws_legacy_migration.xml" />
+        <exclude domain="sharedpref" path="pws_legacy_migration.xml.bak" />
     </cloud-backup>
     <device-transfer>
         <!-- Encrypted with the passphrase of this phone, which stays here. -->
@@ -48,5 +50,7 @@
         <!-- Tells what is in pws.db, so it goes where the database goes. -->
         <exclude domain="sharedpref" path="pws_seed_books.xml" />
         <exclude domain="sharedpref" path="pws_seed_books.xml.bak" />
+        <exclude domain="sharedpref" path="pws_legacy_migration.xml" />
+        <exclude domain="sharedpref" path="pws_legacy_migration.xml.bak" />
     </device-transfer>
 </data-extraction-rules>

@@ -10,11 +10,12 @@ import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
 import io.github.alelk.pws.database.helper.unzip
 import io.github.alelk.pws.database.support.BookMigrationData
 import io.github.alelk.pws.database.support.PwsDb2xDataProvider
+import io.github.alelk.pws.domain.core.ids.SongNumberId
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
+import kotlinx.coroutines.flow.first
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -138,27 +139,28 @@ class MigrateLegacyDatabaseFileTest :
       val db = pwsDbForTest(inMemory = true, "pws-db")
       installBooks(db, listOf(bookA))
 
-      val first = migrateDataFromPrevDatabase(context, db, ByteArray(0)).single()
+      val records = WaitingRecords(db)
 
-      scenario("unmatched records: partial result, the source file stays for a retry") {
+      val first = migrateDataFromPrevDatabase(context, db, ByteArray(0), records).single()
+
+      scenario("the records of the other books wait for them; the source file is in quarantine at once") {
         first.result shouldBe LegacyMigrationOutcome.Result.PARTIAL_RETRY
         first.report!!.favorites.migrated shouldBeLessThan first.report!!.favorites.found
-        legacyFile().exists() shouldBe true
-        quarantinedFile().exists() shouldBe false
-      }
-
-      scenario("after the remaining books are installed, a retry migrates everything and quarantines") {
-        installBooks(db, books - bookA)
-        val retry = migrateDataFromPrevDatabase(context, db, ByteArray(0), countAttempt = false).single()
-        retry.result shouldBe LegacyMigrationOutcome.Result.COMPLETE
-        db.favoriteDao().count() shouldBe expectedFavorites
-        db.historyDao().count() shouldBe 10
+        records.waiting!!.favorites!! shouldHaveSize expectedFavorites
         legacyFile().exists() shouldBe false
         quarantinedFile().exists() shouldBe true
       }
+
+      scenario("after the remaining books are installed, everything is there and nothing waits") {
+        installBooks(db, books - bookA)
+        records.apply()
+        db.favoriteDao().count() shouldBe expectedFavorites
+        db.historyDao().count() shouldBe 10
+        records.waiting shouldBe null
+      }
     }
 
-    feature("T-A03: records that never match are given up on after $LEGACY_MAX_ATTEMPTS startup attempts") {
+    feature("T-A03: records whose books never come wait, and the source file is not read again") {
       placeForkDatabase()
       val books = sourceBooks()
       val favoriteBookIds = openReadOnlyDatabase(legacyFile(), ByteArray(0))!!
@@ -166,28 +168,45 @@ class MigrateLegacyDatabaseFileTest :
         .map { it.bookId }.toSet()
       val db = pwsDbForTest(inMemory = true, "pws-db")
       installBooks(db, listOf(books.first { it.book.id !in favoriteBookIds }))
+      val records = WaitingRecords(db)
 
-      val results = (1..LEGACY_MAX_ATTEMPTS).map { migrateDataFromPrevDatabase(context, db, ByteArray(0)).single() }
+      val launches = List(LEGACY_MAX_ATTEMPTS) { migrateDataFromPrevDatabase(context, db, ByteArray(0), records) }
 
-      scenario("attempts before the cap keep the file") {
-        results.dropLast(1).forEach { it.result shouldBe LegacyMigrationOutcome.Result.PARTIAL_RETRY }
-        results.map { it.attempt } shouldBe (1..LEGACY_MAX_ATTEMPTS).toList()
-      }
-
-      scenario("the last attempt quarantines the file anyway") {
-        results.last().result shouldBe LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP
+      scenario("the first launch quarantines the file, the others find nothing") {
+        launches.map { launch -> launch.map { it.result } } shouldBe
+          listOf(listOf(LegacyMigrationOutcome.Result.PARTIAL_RETRY)) + List(LEGACY_MAX_ATTEMPTS - 1) { emptyList() }
         legacyFile().exists() shouldBe false
         quarantinedFile().exists() shouldBe true
       }
 
-      scenario("retries triggered by a book install do not count as attempts") {
-        placeForkDatabase()
-        repeat(LEGACY_MAX_ATTEMPTS + 1) {
-          val outcome = migrateDataFromPrevDatabase(context, db, ByteArray(0), countAttempt = false).single()
-          outcome.attempt shouldBe 0
-          outcome.result shouldNotBe LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP
-        }
+      scenario("the records still wait") {
+        records.waiting!!.favorites!!.map { it.bookId }.toSet() shouldBe favoriteBookIds
+      }
+    }
+
+    feature("the source file cannot be moved to quarantine") {
+      placeForkDatabase(forkFixture)
+      val quarantine = quarantinedFile().parentFile!!
+      quarantine.deleteRecursively()
+      quarantine.writeText("a file where the directory must be")
+      val db = pwsDbForTest(inMemory = true, "pws-db")
+      val first = migrateDataFromPrevDatabase(context, db, ByteArray(0)).single()
+
+      scenario("the user's changes survive the next launch: a removed favorite, an edited song, a cleared history") {
+        first.result shouldBe LegacyMigrationOutcome.Result.COMPLETE
         legacyFile().exists() shouldBe true
+        val removed = db.favoriteDao().getAllFlow().first().first()
+        db.favoriteDao().deleteBySongNumberId(SongNumberId(removed.bookId, removed.songId))
+        val song = db.songDao().getAllEdited().first().song
+        db.songDao().update(song.copy(lyric = "edited here"))
+        db.historyDao().getAllFlow().first().forEach { db.historyDao().delete(it) }
+
+        migrateDataFromPrevDatabase(context, db, ByteArray(0)) shouldHaveSize 0
+
+        db.favoriteDao().count() shouldBe 3
+        db.songDao().getById(song.id)!!.lyric shouldBe "edited here"
+        db.historyDao().count() shouldBe 0
+        quarantine.delete()
       }
     }
 
@@ -220,7 +239,7 @@ class MigrateLegacyDatabaseFileTest :
       }
     }
 
-    feature("C2 regression: PV3300 seeded before the migration - data of other books is kept for a retry, not lost") {
+    feature("C2 regression: PV3300 seeded before the migration - data of other books waits for them, not lost") {
       placeForkDatabase(forkFixture)
       val books = sourceBooks()
       val db = pwsDbForTest(inMemory = true, "pws-db")
@@ -228,10 +247,12 @@ class MigrateLegacyDatabaseFileTest :
 
       val outcome = migrateDataFromPrevDatabase(context, db, ByteArray(0)).single()
 
-      scenario("PV3300 favorites are migrated, the rest waits; the source file is not removed") {
+      scenario("PV3300 favorites are migrated, the rest waits; the source file is in quarantine") {
         outcome.result shouldBe LegacyMigrationOutcome.Result.PARTIAL_RETRY
         outcome.report!!.favorites shouldBe MigrationCount(found = 4, migrated = 2)
-        legacyFile().exists() shouldBe true
+        legacyFile().exists() shouldBe false
+        quarantinedFile().exists() shouldBe true
+        db.favoriteDao().count() shouldBe 2
       }
     }
   })

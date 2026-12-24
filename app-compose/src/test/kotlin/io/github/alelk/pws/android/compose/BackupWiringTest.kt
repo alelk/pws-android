@@ -266,6 +266,7 @@ private class InstalledApp(private val dir: File) {
         preparePendingRestore = { pending.prepare() },
         flavorTasks = {},
         migrateLegacyDatabases = { emptyList() },
+        applyPendingRestore = {},
       ),
       migrationDone = CompletableDeferred(),
       failedLaunches = object : FailedLaunches {

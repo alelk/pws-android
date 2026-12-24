@@ -27,7 +27,7 @@ import java.io.File
  * What the migration of every sample database leaves in an empty database of this version: how many records of each kind, and one
  * of each kind whole (plan 2026-12-23, step 21). A kind that gets lost on the way shows here.
  *
- * Steps 21.2 and 21.3 change how the data gets there: they may change [migrate], and not a number or a record below.
+ * How the data gets there may change, and [migrate] with it; not a number or a record below.
  */
 @RobolectricTest(sdk = [34, 37])
 class LegacyMigrationSnapshotTest :

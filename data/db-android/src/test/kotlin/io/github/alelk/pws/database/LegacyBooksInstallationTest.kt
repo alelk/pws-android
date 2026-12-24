@@ -38,7 +38,7 @@ class LegacyBooksInstallationTest :
       val current = CurrentBooks(refusedBook = BookId.parse("PV800"))
       val file = File(tempdir(), "pws.3.0.0.db").apply { writeText("favorites") }
 
-      val outcome = migrateLegacyFile(file, FakePreferences(), countAttempt = true) {
+      val outcome = migrateLegacyFile(file, FakePreferences()) {
         current.install(old)
         MigrationReport()
       }
@@ -119,7 +119,7 @@ class LegacyBooksInstallationTest :
           val file = File(tempdir(), "pws.3.0.0.db").apply { writeText("favorites") }
           val attempts = FakePreferences().apply { edit().putInt("attempts:pws.3.0.0.db", LEGACY_MAX_ATTEMPTS - 1).commit() }
 
-          shouldThrow<Throwable> { migrateLegacyFile(file, attempts, countAttempt = true) { throw thrown } } shouldBe thrown
+          shouldThrow<Throwable> { migrateLegacyFile(file, attempts) { throw thrown } } shouldBe thrown
           file.exists() shouldBe true
         }
       }

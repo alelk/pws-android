@@ -215,21 +215,13 @@ internal class PwsDb2xDataProvider(val db: MigrationDbSource) : PwsDbDataProvide
     dbVersion = 11..13,
     collectionName = "edited songs",
     table = "songs as s inner join song_numbers as sn on sn.song_id=s.id",
-    columns = arrayOf("s.lyric as lyric", "s.bibleref as bibleref", "s.tonalities as tonalities", "sn.number as number", "sn.book_id as book_id"),
+    columns = songChangeColumns(song = "s", lyric = "lyric") + arrayOf("sn.number as number", "sn.book_id as book_id"),
     selection = "s.edited=?",
     selectionArgs = arrayOf(1.toString()),
   ) { cursor ->
     val bookId = cursor.getString(cursor.getColumnIndexOrThrow("book_id"))
     val songNumber = cursor.getInt(cursor.getColumnIndexOrThrow("number"))
-    val tonalities = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("tonalities"))
-    val lyric = cursor.getString(cursor.getColumnIndexOrThrow("lyric"))
-    val bibleRef = cursor.getStringOrNull(cursor.getColumnIndexOrThrow("bibleref"))
-    SongChange(
-      SongNumber(BookId.parse(bookId), songNumber),
-      lyric = lyric,
-      tonalities = tonalities?.split(';')?.filter { it.isNotBlank() }?.map { Tonality.fromIdentifier(it.trim()) },
-      bibleRef = bibleRef?.takeIf { it.isNotBlank() }?.let(::BibleRef),
-    )
+    cursor.songChange(SongNumber(BookId.parse(bookId), songNumber))
   }
 
   /** Get song tags.

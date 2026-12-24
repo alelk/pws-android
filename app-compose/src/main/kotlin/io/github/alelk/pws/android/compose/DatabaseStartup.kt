@@ -50,7 +50,8 @@ internal data class StartAfresh(val copyMadeAt: LocalDateTime?)
  *    file: after it nobody could tell that the data had been lost. If the copy cannot be handed over, nothing is opened;
  * 2. the database is opened and asked one question;
  * 3. [PendingRestore.prepare]: it compares a copy left by 3.8.1 with what is in the database, and neither the migration nor a new book
- *    may have added anything by then. Then the flavor's tasks and the migration of the databases of older versions;
+ *    may have added anything by then. Then the flavor's tasks and the migration of the databases of older versions, which leaves the
+ *    user's records to [PendingRestore]; when there has been such a database, they are applied at once, so that the first screen has them;
  * 4. [migrationDone] opens [LegacyMigrationGate] - whatever has come of 3, and never without a database.
  *
  * **[startAfresh]** goes before it when the user has said so on the screen of a failure (step 20.5). Its order, too, is what keeps the data:
@@ -84,7 +85,9 @@ internal class DatabaseStartup(
     val setAside: () -> DatabaseOpening.Failed?,
     val preparePendingRestore: suspend () -> Unit,
     val flavorTasks: suspend () -> Unit,
+    /** The books of the databases of older versions, if there are none here, and the user's records - to [PendingRestore]. */
     val migrateLegacyDatabases: suspend () -> List<LegacyMigrationOutcome>,
+    val applyPendingRestore: suspend () -> Unit,
   )
 
   private val mutableState = MutableStateFlow<DatabaseState>(DatabaseState.Opening)
@@ -175,7 +178,9 @@ internal class DatabaseStartup(
   private suspend fun beforeTheFirstScreen() {
     operations.preparePendingRestore()
     catchingFailure { operations.flavorTasks() }.onFailure { telemetry.recordError(it, "flavor_startup_failed") }
-    telemetry.reportLegacyMigration(operations.migrateLegacyDatabases())
+    val migrated = operations.migrateLegacyDatabases()
+    telemetry.reportLegacyMigration(migrated)
+    if (migrated.isNotEmpty()) operations.applyPendingRestore()
   }
 }
 

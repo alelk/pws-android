@@ -42,7 +42,7 @@ internal fun Telemetry.reportLegacyMigration(outcomes: List<LegacyMigrationOutco
       ),
     )
     when (outcome.result) {
-      LegacyMigrationOutcome.Result.PARTIAL_GAVE_UP, LegacyMigrationOutcome.Result.FAILED_GAVE_UP ->
+      LegacyMigrationOutcome.Result.FAILED_GAVE_UP ->
         recordError(
           IllegalStateException("legacy migration gave up after ${outcome.attempt} attempts"),
           "legacy_migration_gave_up",

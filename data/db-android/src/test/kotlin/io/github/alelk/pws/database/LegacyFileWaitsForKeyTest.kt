@@ -36,7 +36,7 @@ class LegacyFileWaitsForKeyTest :
       val attempts = FakePreferences()
       val tried = mutableListOf<String>()
 
-      suspend fun launch(countAttempt: Boolean = true): LegacyMigrationOutcome = migrateLegacyFile(file, attempts, countAttempt) {
+      suspend fun launch(): LegacyMigrationOutcome = migrateLegacyFile(file, attempts) {
         val keys = installation.keys()
         openWithEitherPassphrase(keys.passphrase().passphraseOrThrow(), keys::legacyPassphrase) { passphrase ->
           tried += passphrase.decodeToString()
@@ -69,7 +69,6 @@ class LegacyFileWaitsForKeyTest :
       val phone = Phone(V1.Throws)
       phone.attempts.edit().putInt("attempts:pws.3.2.3.db", LEGACY_MAX_ATTEMPTS - 1).commit()
       repeat(2) { phone.launch().result shouldBe WAITING }
-      phone.launch(countAttempt = false).result shouldBe WAITING
       phone.attempts.getInt("attempts:pws.3.2.3.db", 0) shouldBe LEGACY_MAX_ATTEMPTS - 1
     }
 

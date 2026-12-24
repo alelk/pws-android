@@ -78,18 +78,19 @@ RuStore (plan 2026-09-29):
 - `entitlement_resolved` — один раз за процесс: `kind` (`lifetime` / `subscription` / `expired` /
   `none` / `read_failed`), `source=legacy_rustore`. Без дат и идентификаторов покупок.
 - `legacy_migration` — перенос данных из старой БД: `source` (имя файла), `result`
-  (`complete` / `partial_retry` / `partial_gave_up` / `failed_retry` / `failed_gave_up` / `waiting_for_key` — ключ
-  старой базы сейчас не читается: файл ждёт, попытка не считается, `attempt` = 0),
+  (`complete`; `partial_retry` — файл уже в карантине, а часть записей ждёт своих сборников в отложенном файле, повтора нет;
+  `failed_retry` / `failed_gave_up` — файл не открылся, не прочитался вид записей или записи не удалось отложить: последнее —
+  `attempt` = 0, попытка не считается; `waiting_for_key` — ключ старой базы сейчас не читается: файл ждёт, `attempt` = 0),
   `items_found`, `items_migrated`, `attempt`, `duration_ms`. Только числа.
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
-  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key`, `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
+  `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key`, `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
   `flavor_startup_failed`.
 
 Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
 
-- `source`: `file` — пользователь выбрал файл; `cloud` — проход отложенного файла, то есть копия со старого телефона и то, что
-  ручной импорт оставил ждать своих сборников;
+- `source`: `file` — пользователь выбрал файл; `cloud` — проход отложенного файла, то есть копия со старого телефона, записи базы
+  старой версии и то, что ручной импорт оставил ждать своих сборников;
 - `result`: `ok`; `skipped` — восстановлено, но часть записей пропущена; `refused` — отказ базы, не записано ничего; `unreadable` — файл
   не разобрался или в нём не прочиталась ни одна запись; `failed` — другой сбой (нет места, не открылась база);
 - `items_found` = `items_migrated` + `items_skipped` + `items_pending`. Чисел нет у `refused`, `unreadable`, `failed`;

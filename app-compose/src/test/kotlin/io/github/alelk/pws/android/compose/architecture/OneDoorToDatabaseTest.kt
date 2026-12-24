@@ -115,7 +115,6 @@ private val DOORS = listOf(
       "DatabaseModule.kt" to (1 to "`single<PwsDatabase>`: everybody else gets the open database from Koin"),
       "StartupModule.kt" to
         (5 to "the steps of DatabaseStartup: is there a file, open, set it aside, the legacy migration; is it open - for PendingRestore"),
-      "AndroidAppStartupTasks.kt" to (2 to "the legacy migration after a book is installed"),
       "KeyManager.kt" to (1 to "only the file name"),
     ),
   ),

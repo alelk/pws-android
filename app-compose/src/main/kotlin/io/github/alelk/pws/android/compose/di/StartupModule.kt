@@ -62,14 +62,11 @@ internal fun startupModule(applicationScope: CoroutineScope) = module {
     )
   }
   // The platform half of pws-core's AppStartupModel (featuresModule): seeding and the post-install
-  // migration retry / backup restore, both behind the gate above.
+  // backup restore, both behind the gate above.
   single<AppStartupTasks> {
     AndroidAppStartupTasks(
-      context = androidContext(),
       migrationGate = get(),
-      telemetry = get(),
       seedBooksFromAssets = get(),
-      transactions = get(),
       applyPendingRestore = { get<PendingRestore>().apply() },
     )
   }
@@ -84,5 +81,9 @@ private fun Scope.databaseStartupOperations() = DatabaseStartup.Operations(
   setAside = { PwsDatabaseProvider.setAside(androidContext()) },
   preparePendingRestore = { get<PendingRestore>().prepare() },
   flavorTasks = { flavorStartupTasks(getKoin()) },
-  migrateLegacyDatabases = { PwsDatabaseProvider.runLegacyMigration(androidContext(), get(), get()) },
+  // A copy that waits already, from the cloud or from the safety copy, is newer than an old database.
+  migrateLegacyDatabases = {
+    PwsDatabaseProvider.runLegacyMigration(androidContext(), get(), get()) { records -> get<PendingRestore>().add(records, newWins = false) }
+  },
+  applyPendingRestore = { get<PendingRestore>().apply() },
 )

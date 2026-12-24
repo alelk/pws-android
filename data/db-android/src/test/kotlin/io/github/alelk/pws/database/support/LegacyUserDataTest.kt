@@ -1,10 +1,9 @@
 package io.github.alelk.pws.database.support
 
 import io.github.alelk.pws.database.MigrationDbSource
+import io.github.alelk.pws.database.getUserData
 import io.github.alelk.pws.domain.core.BibleRef
 import io.github.alelk.pws.domain.core.Color
-import io.github.alelk.pws.domain.core.Locale
-import io.github.alelk.pws.domain.core.Version
 import io.github.alelk.pws.domain.core.Year
 import io.github.alelk.pws.domain.core.ids.BookId
 import io.github.alelk.pws.domain.core.ids.TagId
@@ -14,7 +13,6 @@ import io.github.alelk.pws.domain.tonality.Tonality
 import io.github.alelk.pws.portable.BackupService
 import io.github.alelk.pws.portable.backup.split
 import io.github.alelk.pws.portable.model.Backup
-import io.github.alelk.pws.portable.model.Song
 import io.github.alelk.pws.portable.model.SongNumber
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
@@ -27,7 +25,6 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.LocalDateTime
 import io.github.alelk.pws.domain.core.SongNumber as DomainSongNumber
-import io.github.alelk.pws.portable.model.Tag as BackupTag
 
 /**
  * Lock L10 (plan 2026-12-23, step 21): the user's records of an old database -> `Backup`, every kind.
@@ -35,8 +32,7 @@ import io.github.alelk.pws.portable.model.Tag as BackupTag
  * The mine: on the way to the common restore a kind of records, or a field of one, is lost - and the database is already in
  * quarantine, where nobody reads it any more.
  *
- * The readers of old databases are the real ones, over [OldDatabase]. Tests marked `PENDING(21.3)` describe what step 21.3 builds: it
- * changes [userData], the seam at the end of the file, turns `xtest` into `test` and leaves the expectations alone.
+ * The readers of old databases are the real ones, over [OldDatabase].
  */
 class LegacyUserDataTest :
   FunSpec({
@@ -67,8 +63,7 @@ class LegacyUserDataTest :
     }
 
     context("edited songs") {
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] an edit comes with every field of the song: what a Backup does not have, the restore makes empty") {
+      test("an edit comes with every field of the song: what a Backup does not have, the restore makes empty") {
         versionsWithEdits { version ->
           val song = OldSong(
             numbers = listOf("PV3300#1"),
@@ -97,8 +92,7 @@ class LegacyUserDataTest :
         }
       }
 
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] an empty field is no value, and the edit is not lost because of it (M9)") {
+      test("an empty field is no value, and the edit is not lost because of it (M9)") {
         versionsWithEdits { version ->
           listOf("", " ", null).forEach { empty ->
             val song = OldSong(
@@ -118,8 +112,7 @@ class LegacyUserDataTest :
         }
       }
 
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] an unknown tonality or year is left out, the edit and the known tonalities come (M9)") {
+      test("an unknown tonality or year is left out, the edit and the known tonalities come (M9)") {
         versionsWithEdits { version ->
           val song = OldSong(listOf("PV3300#1"), isEdited = true, tonalities = "c major;h minor;;f major", year = "XIX")
           OldDatabase(version, songs = listOf(song)).edits() shouldBe
@@ -137,8 +130,7 @@ class LegacyUserDataTest :
     }
 
     context("tags") {
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] the user's tag comes with its colour and songs and goes to the end of the list") {
+      test("the user's tag comes with its colour and songs and goes to the end of the list") {
         versionsWithTags { version ->
           val songs = listOf("PV3300#1", "PV3300#2", "PV800#3")
           val tag = OldTag("custom-00007", "Мои любимые", color = "#6DC950", songs = songs)
@@ -148,8 +140,7 @@ class LegacyUserDataTest :
         }
       }
 
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] a built-in tag comes with its id: by its name it could be taken for the user's") {
+      test("a built-in tag comes with its id: by its name it could be taken for the user's") {
         versionsWithTags { version ->
           val tag = OldTag("prayer", "Молитвенные", color = "#ff7474", isPredefined = true, priority = 2, songs = listOf("PV3300#1"))
           val old = OldDatabase(version, songs = listOf(OldSong(listOf("PV3300#1"))), tags = listOf(tag))
@@ -207,6 +198,19 @@ class LegacyUserDataTest :
         }
       }
 
+      test("whatever the user has typed is read from the file as it was") {
+        TYPED.forEach { typed ->
+          withClue(typed.map { it.code.toString(16) }) {
+            val songs = listOf(OldSong(listOf("PV3300#1"), lyric = typed, isEdited = true, name = typed, author = typed, bibleRef = typed))
+            val tags = listOf(OldTag("custom-00001", typed, songs = listOf("PV3300#1")))
+            val backup = OldDatabase(13, songs = songs, tags = tags).userData().backup
+            val reading = BackupService().run { read(writeAsString(backup)) }
+            reading.skipped shouldBe emptyMap()
+            reading.backup shouldBe backup
+          }
+        }
+      }
+
       test("a record that cannot be read does not cost the others") {
         versionsWithTags { version ->
           everyKind(version, bad = "PV3300#0").userData().backup.numbersByKind() shouldBe
@@ -214,8 +218,7 @@ class LegacyUserDataTest :
         }
       }
 
-      // PENDING(21.3)
-      xtest("[PENDING(21.3)] a kind that cannot be read: the others come, and it is said that this is not all") {
+      test("a kind that cannot be read: the others come, and it is said that this is not all") {
         assertSoftly {
           versionsWithTags { version ->
             val songs = if (version < FIRST_VERSION_OF_2X) "psalms" to setOf("songs") else "songs" to setOf("songs", "tags")
@@ -254,6 +257,13 @@ private inline fun List<Int>.each(check: (version: Int) -> Unit) = assertSoftly 
 private inline fun everyVersion(check: (version: Int) -> Unit) = VERSIONS.each(check)
 private inline fun versionsWithEdits(check: (version: Int) -> Unit) = VERSIONS_WITH_EDITS.each(check)
 private inline fun versionsWithTags(check: (version: Int) -> Unit) = VERSIONS_WITH_TAGS.each(check)
+
+/** What means something in YAML, and what a keyboard or a pasted text brings along. */
+private val TYPED = listOf(
+  "- item", "key: value", "# note", "'", "\"", "\\n", "&a", "*a", "!!str", "%TAG", "@", "`", "| >", "{a", "[a", "null", "~", "yes", "1", "---", "...",
+  " a ", "a\n", "\na", "\n\n  a\n b\n\n", "a\n\n\n", "a\n---\nb", "a\n...\nb", "a \n b ", "a\tb", "\ta\nb", "a\n\tb", "a\r\nb", "a\rb", "a\r\n\r\n",
+  "a\u0085b", "a\u2028b\u2029", "\uFEFFa", "a\u200Bb\u00A0", "\uD83D\uDE4F", "a\uD83D", "a\u0000b", "a\u0007\nb", "a\u001B", "a\u007F", "a\uFFFE",
+)
 
 private val KINDS = listOf("songs", "favorites", "tags", "history")
 
@@ -296,22 +306,4 @@ private suspend fun OldDatabase.tags() = userData().backup.tags.orEmpty().map { 
 /** [backup] is what could be read; [failure] is not null when a whole kind could not. */
 private class UserData(val backup: Backup, val failure: Throwable?)
 
-/**
- * The seam of L10: step 21.3 changes this body, and nothing else, to its own conversion. Until then it is the naive one: what the
- * readers give today, put into a Backup as it is.
- */
-private suspend fun MigrationDbSource.userData(): UserData {
-  val reader = reader()
-  fun DomainSongNumber.toPortable() = SongNumber(bookId, number)
-  val backup = Backup(
-    songs = reader.getEditedSongs().getOrNull()?.map {
-      Song(it.number.toPortable(), version = Version(0, 0), locale = Locale.RU, name = "", lyric = it.lyric, tonalities = it.tonalities, bibleRef = it.bibleRef)
-    },
-    favorites = reader.getFavorites().getOrNull()?.map { it.toPortable() },
-    tags = reader.getTags().getOrNull()?.map { tag ->
-      BackupTag(tag.name, tag.color, tag.songNumbers.flatMap { (book, numbers) -> numbers.map { SongNumber(book, it) } }.toSet())
-    },
-    history = reader.getHistory().getOrNull()?.map { Backup.HistoryEntry(it.songNumber.toPortable(), it.timestamp) },
-  )
-  return UserData(backup, failure = null)
-}
+private suspend fun MigrationDbSource.userData(): UserData = reader().getUserData().let { UserData(it.backup, it.failure) }
