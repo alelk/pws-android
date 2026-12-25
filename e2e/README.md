@@ -10,8 +10,11 @@ Phase 1 covers only local execution for `ru` APK:
 - app launches and shows home content
 - basic search returns non-empty result set
 
-> **Run on an emulator, not on your own phone.** When `adb install -r` fails (another signature, a lower version), `run-compose.sh`
-> uninstalls the app **together with its data**.
+> **A phone keeps its data with `run-compose.sh` only.** Without `--device` it picks an emulator (`emulator-NNNN`), never a phone. On a
+> phone named by `--device <serial>` it never uninstalls the app and never clears its data: a failed install ends the run, and `--clean` and
+> flows that clear the state (`clearState`, `17-backup-restore`) are refused. On an emulator a failed `install -r` still uninstalls the app
+> together with its data. `run-local.sh` (its smoke flow starts with `clearState`), `rustore-entitlement.sh` and a hand-run `maestro test`
+> have **no such guard**: run them on an emulator.
 
 `run-local.sh` is the old smoke run: without `--apk` it takes the 2.3.1 APK named in `e2e/config/local-apk.env`. For the current app
 use `run-compose.sh` with `--apk` (below).
@@ -110,6 +113,7 @@ Search query `"1"` is used because it is numeric and guaranteed to return result
 | `15-search-empty-results.yaml`    | smoke        | query with no matches → empty state                                    |
 | `16-home-recently-viewed.yaml`    | smoke        | open song → home "recently viewed" → tap card                          |
 | `18-home-search-suggestions.yaml` | smoke        | home inline search → suggestion → song                                 |
+| `20-search-misspelled.yaml`       | smoke        | a word with one misprint finds a song (index dictionary on SQLCipher)  |
 | `suite.yaml`                      | smoke bundle | flows 01 02 03 08 09 (read-only)                                       |
 | `suite-full.yaml`                 | full bundle  | all smoke + mutation flows                                             |
 
@@ -142,6 +146,14 @@ Edit a selector or timeout once in `_helpers/` instead of 11 times across flows.
 cd /Users/alexelkin/Projects/software-development/pws-android
 ./e2e/scripts/run-compose.sh
 ```
+
+### Device and remote adb server
+
+```bash
+./e2e/scripts/run-compose.sh --device emulator-5556   # a particular device
+```
+
+`ANDROID_ADB_SERVER_ADDRESS`, if set (an adb server on another machine), is passed to Maestro as `--host`: Maestro does not read it itself.
 
 ### Run against another flavor
 

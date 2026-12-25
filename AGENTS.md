@@ -28,7 +28,7 @@
 | Build content-delivery module     | `./gradlew :data:content-delivery:assembleDebug`  |
 | Unit tests (db module)            | `./gradlew :data:db-android:testRuDebugUnitTest`  |
 | Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
-| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru --apk <apk>` — on an emulator: a failed install uninstalls the app **with its data** |
+| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru --apk <apk>` — takes an emulator by itself, a phone only with `--device` (its app data is never removed); on an emulator a failed install uninstalls the app **with its data** |
 
 **Rule of thumb:** module-scoped tasks first. Only run app-wide `assemble` to verify integration
 before declaring work done.
