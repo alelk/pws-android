@@ -1,7 +1,7 @@
 ---
-status: todo
+status: stable           # done
 owner: Alex
-updated: 2026-12-24
+updated: 2026-12-25
 related: [ README.md, findings.md, step-24-results.md ]
 ---
 
