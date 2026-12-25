@@ -2,7 +2,7 @@
 
 **Приложение:** P&W Songs (Песнь Возрождения / Псалмоспіви) — Android
 **Разработчик:** Alex Elkin · alelkdev@gmail.com
-**Действует с:** 2026-08-07 · **Последнее обновление:** 2026-12-24
+**Действует с:** 2026-08-07 · **Последнее обновление:** 2026-12-25
 
 > Этот документ — единственный источник правды для формулировок в Google Play Data Safety и в
 > карточке RuStore. Любое изменение здесь должно быть отражено в декларациях магазинов (и наоборот),
@@ -41,7 +41,7 @@
 |---|---|---|
 | Отчёты о сбоях | стек вызовов падения, ANR (зависание), пойманные («не фатальные») ошибки | быстро находить и исправлять баги |
 | Технические данные устройства | модель, версия Android, язык интерфейса, версия приложения, вариант сборки (`ru`/`uk`/`full`/`rustore`) | понять, на каких устройствах и версиях воспроизводится проблема |
-| Продуктовые события | факт открытия экрана, открытия песни, выполнения поиска (**только длина запроса и число результатов**), установки/обновления/удаления сборника, завершения первого запуска, показа пейволла и результата покупки, восстановления из резервной копии (**только числа записей** и откуда копия), отказа при открытии базы данных и «начать заново» (причина, исход и номер запуска) | понимать, какие функции нужны пользователям |
+| Продуктовые события | факт открытия экрана, открытия песни, выполнения поиска (**сам текст запроса не передаётся**: только его длина, число результатов, в каком поле искали, точные или похожие песни нашлись, успех и время поиска), установки/обновления/удаления сборника, завершения первого запуска, показа пейволла и результата покупки, восстановления из резервной копии (**только числа записей** и откуда копия), отказа при открытии базы данных и «начать заново» (причина, исход и номер запуска) | понимать, какие функции нужны пользователям |
 | Идентификаторы установки | обезличенный идентификатор устройства/установки, IP-адрес при передаче | связать события одной установки; техническая необходимость передачи данных |
 
 Идентификатор установки и IP делают эти данные **псевдонимными персональными данными**, а не
@@ -131,8 +131,8 @@ songbooks to be installed. It leaves the device in these ways:
 - **Crash reports** — crash stack traces, ANRs, and caught ("non-fatal") errors.
 - **Device technical data** — model, Android version, UI language, app version, build flavor
   (`ru`/`uk`/`full`/`rustore`).
-- **Product events** — screen views, song opened, search performed (**query length and result count
-  only, never the query text**), songbook installed/updated/removed, first-launch onboarding
+- **Product events** — screen views, song opened, search performed (**never the query text**: only its
+  length, the number of results, which search field was used, whether exact or similar songs were found, success and how long it took), songbook installed/updated/removed, first-launch onboarding
   completed, restore from a backup (record counts and where the copy came from only), failure to open
   the app's database and "start afresh" (reason, outcome and attempt number), paywall or "Pro — coming soon" message shown (which
   feature), purchase outcome, the kind

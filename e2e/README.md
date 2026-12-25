@@ -73,17 +73,18 @@ stable `contentDescription` values added to `pws-core/features`, not localized t
 | Nav tabs                 | `contentDescription = destination.route` (`"home"`, `"search"`, …) | `NavigationBar.kt`                                                                            |
 | Favorite FAB             | `contentDescription = "action:toggle-favorite"`                    | `SongDetailScreen.kt`                                                                         |
 | More actions menu        | `contentDescription = "action:more-actions"`                       | `SongDetailScreen.kt`                                                                         |
-| Edit song action         | `contentDescription = "action:edit-song"`                          | `SongDetailScreen.kt`                                                                         |
-| Edit tags action         | `contentDescription = "action:edit-tags"`                          | `SongDetailScreen.kt`                                                                         |
+| Edit song action         | `.testTag("action:edit-song")`                                     | `SongDetailSheets.kt`                                                                         |
+| Edit tags action         | `.testTag("action:edit-tags")`                                     | `SongDetailSheets.kt`                                                                         |
 | Save button              | `contentDescription = "action:save"`                               | `SongEditScreen.kt`                                                                           |
 | Add tag FAB              | `contentDescription = "action:add-tag"`                            | `TagsScreen.kt`                                                                               |
 | Search field             | `contentDescription = "field:search"`                              | `SearchField.kt`                                                                              |
 | Song list rows           | `contentDescription = "Song number N"`                             | `SongListItem.kt` (pre-existing)                                                              |
-| **Settings icon**        | `.testTag("action:open-settings")`                                 | `HomeScreen.kt`, `HistoryScreen.kt`, `FavoritesScreen.kt`, `SearchScreen.kt`, `TagsScreen.kt` |
-| **Number search chip**   | `.testTag("action:number-search")`                                 | `HomeScreen.kt` (`QuickActionsRow`)                                                           |
-| **Text search chip**     | `.testTag("action:text-search")`                                   | `HomeScreen.kt` (`QuickActionsRow`)                                                           |
-| **Home search field**    | `.testTag("field:home-search")`                                    | `SearchBarWithSuggestions.kt`                                                                 |
-| **Home suggestion N**    | `.testTag("home-suggestion-N")`                                    | `SearchBarWithSuggestions.kt`                                                                 |
+| **Settings icon**        | `.testTag("action:open-settings")`                                 | `SettingsAction.kt`, `HomeScreen.kt`, `HistoryScreen.kt`, `FavoritesScreen.kt`, `LibraryScreen.kt`, `SearchScreen.kt`, `TagsScreen.kt` |
+| **Number search button** | `.testTag("action:number-search")`                                 | `HomeSearch.kt` (`HomeSearchField`)                                                           |
+| **Home search field**    | `.testTag("field:home-search")`                                    | `HomeSearch.kt` (`HomeSearchField`)                                                           |
+| **Home suggestion N**    | `.testTag("home-suggestion-N")`                                    | `HomeScreen.kt`                                                                               |
+| **Search suggestion N**  | `.testTag("song-suggestion-N")`                                    | `SearchScreen.kt`                                                                             |
+| **Search cancel**        | `.testTag("action:search-cancel")`                                 | `SearchScreen.kt`                                                                             |
 | **Number input field**   | `.testTag("field:number-input")`                                   | `NumberInputModal.kt`                                                                         |
 | **Number suggestion N**  | `.testTag("number-suggestion-N")`                                  | `NumberInputModal.kt`                                                                         |
 | **Clear history button** | `.testTag("action:clear-history")`                                 | `HistoryScreen.kt`                                                                            |

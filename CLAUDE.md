@@ -52,8 +52,9 @@ glue.
 
 **Current plan:** [`2026-12-24_find-and-open-song`](docs/ai/plans/2026-12-24_find-and-open-song/README.md) — a song is found by its first words and
 opens without waiting (search results, search screens, song pager); steps 24–27, almost all code is in `pws-core`. Branch
-`feature/find-and-open-song` in both repos: the plan, the measuring tools and the documents are done (24.0), stages 24.1+ are not started.
-Orchestrator entry: README §7.6, §8. Merged into `next` when it is closed, then released together with the data fixes as one version, 3.9.0 (В1).
+`feature/find-and-open-song` in both repos: steps 24–26 and stage 27.1 are done, the re-check (27.2) and acceptance (27.3) are not.
+SQLCipher is updated to **4.20.0** (stage 24.7): with 4.18.0 misprints were not corrected on a device. Orchestrator entry: README §7.6, §8.
+**Not run:** a phone (incl. opening an old database with 4.20.0 — only an emulator), Robolectric, release builds with R8, most e2e flows, Kotlin/Native / iOS. Merged into `next` when it is closed, then released together with the data fixes as one version, 3.9.0 (В1).
 
 **Previous plan:** [`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost; steps 17–23
 are done and merged into `next` of both repos (PR #111, `pws` 4.0.0-rc.2), **not in the stores yet** (3.8.1 there overwrites restored data on every start).

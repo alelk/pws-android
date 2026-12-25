@@ -298,7 +298,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 | 26.3 | Прокрутка не сбрасывается (DF24) | core | opus | done |
 | 26.4 | Экран не гаснет на песне (DF25) | core | sonnet | done |
 | **27** | **[Закрытие](step-27-close.md)** | | | |
-| 27.1 | Документы ↔ код | оба | sonnet | todo |
+| 27.1 | Документы ↔ код | оба | sonnet | done |
 | 27.2 | Враждебная перепроверка ×2, починка красным-первым | оба | opus | todo |
 | 27.3 | Приёмка числами, «not run», итог | оба | opus | todo |
 
