@@ -116,7 +116,24 @@ class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, tele
 **Проверки:** метки E2E (README §6.6) на месте — ими живут потоки `08`, `11`, `15`, `18` и `_helpers/open-song-1-via-search.yaml` в `pws-android/e2e/flows/compose`; `ResourceKeysParityTest`, `ScreenFileSizeTest`, `NoHardcodedUiStringsTest`; картинки до/после просмотрены; gate.
 **Коммит:** `feat(search): say when nothing is found or the search has failed, and keep the query on the home screen`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя (25.2, 2026-12-25):** что под полем, решает `LiveSearchState.body()` в `F/search/SearchBody.kt`; `LiveSearchContent` (`LiveSearchContent.kt`) рисует загрузку, «не найдено» и сбой
+с «Повторить», список результатов и вид пустого поля — у экрана. Чипы, `search_scope_*`, `SearchResultsScreen`, `SharedScreens.SearchResults` удалены.
+
+**Замок** — `LiveSearchBodyTest` (6 тестов). Сломал `body()` на «идёт поиск → загрузка, пусто → не найдено по тексту в поле» → упали «прежние результаты остаются» и
+«не найдено — для того, что искали». Возврат запроса на «Дом», фокус (DF16) и повторное касание вкладки тестами не закрыты (UI-тестов в `features` нет) — прогон на устройстве.
+
+**Решения.**
+- **O-25.2-1.** Новый ответ показывается с первой строки (`ScrollToTopOnNewAnswer`): прежние результаты остаются на экране, и `LazyColumn` удерживал бы по ключу прежнюю
+  верхнюю строку, пряча лучшие над ней. Возврат из песни прокрутку не трогает.
+- **O-25.2-2.** У `SearchField` появился `isLoading`: на вкладке крутилки в поле не было.
+- **O-25.2-3.** `OnTabReselected` зовёт последнюю лямбду (`rememberUpdatedState`): иначе «Дом» видел бы запрос первой композиции и никогда его не стирал.
+- **O-25.2-4.** Сбой — только заголовок `search_error_title` и «Повторить» (текст был тем же самым). `search_loading` — подпись крутилки для TalkBack.
+- **O-25.2-5.** `EmptyContent` и `ErrorContent` не менялись: в `item` сетки высота не ограничена, `fillMaxSize()` её не растягивает (картинки `home-search-empty`, `-failed`).
+
+**Галерея:** добавлены `home-search-empty`, `home-search-failed`, `home-searching-with-old-results`; `search-error` → `search-failed`; `search-results` (копия `search-suggestions`) убрана.
+
+**Gate:** pws-core зелёный (`.gate/core-25.2.log`); pws-android — `OK`, not run 27 классов (`.gate/android-25.2.log`). В baseline'ах `features` сдвинуты номера строк и подписи
+`HomeContent`, `SearchContent`, `SearchField`; новых записей нет. Метки E2E не менялись, сами потоки не запускались.
 
 ---
 
