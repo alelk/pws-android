@@ -11,7 +11,8 @@ import br.com.colman.kotest.android.extensions.robolectric.RobolectricTest
 import io.github.alelk.pws.database.book.bookEntity
 import io.github.alelk.pws.database.bookstatistic.BookStatisticEntity
 import io.github.alelk.pws.database.search.SongSearchSchema
-import io.github.alelk.pws.database.search.buildFtsPrefixQuery
+import io.github.alelk.pws.database.search.buildFtsCandidateQueries
+import io.github.alelk.pws.database.search.ftsQueryTokens
 import io.github.alelk.pws.database.song.SongEntity
 import io.github.alelk.pws.database.song.songEntity
 import io.github.alelk.pws.database.song_number.SongNumberEntity
@@ -70,7 +71,7 @@ class SearchSchemaAndroidTest :
 
     suspend fun PwsDatabase.indexed(text: String): List<Long> = useReaderConnection { c ->
       c.usePrepared("SELECT docid FROM songs_fts WHERE songs_fts MATCH ? ORDER BY docid") { st ->
-        st.bindText(1, buildFtsPrefixQuery(text))
+        st.bindText(1, allWords(text))
         buildList { while (st.step()) add(st.getLong(0)) }
       }
     }
@@ -93,6 +94,8 @@ class SearchSchemaAndroidTest :
         db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_fts'") shouldBe listOf(SongSearchSchema.createFts)
         db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_search_v'") shouldBe
           listOf(SongSearchSchema.createView)
+        db.strings("SELECT sql FROM sqlite_master WHERE name = 'songs_fts_words'") shouldBe
+          listOf(SongSearchSchema.createWords)
         db.strings(
           "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'songs'",
         ) shouldContainExactlyInAnyOrder
@@ -122,8 +125,8 @@ class SearchSchemaAndroidTest :
         )
 
         // folded search through the repository-side DAO
-        db.songDao().findBySongText(buildFtsPrefixQuery("ганок едини"), 10).map { it.songId } shouldBe listOf(SongId(1))
-        db.songDao().findBySongText(buildFtsPrefixQuery("пять"), 10).map { it.songId } shouldBe listOf(SongId(2))
+        db.songDao().findCandidates(allWords("ганок едини"), null, 10) shouldBe listOf(SongId(1))
+        db.songDao().findCandidates(allWords("пять"), null, 10) shouldBe listOf(SongId(2))
 
         // every write path keeps the index consistent
         db.songDao().update(song(2, "П'ять хлібів", "дві рибини"))
@@ -148,6 +151,8 @@ class SearchSchemaAndroidTest :
         ) shouldContainExactlyInAnyOrder
           SongSearchSchema.triggers.keys
         again.indexed("ижачок") shouldBe listOf(3L)
+        // the dictionary of the index that misprints are corrected with
+        again.songDao().getIndexWords(from = "и", to = "и\uffff").map { it.term } shouldBe listOf("ижачок")
         again.integrityCheck()
       } finally {
         again.close()
@@ -176,3 +181,6 @@ class SearchSchemaAndroidTest :
       }
     }
   })
+
+/** The most general question of the search: every word of [text], anywhere in the song. */
+private fun allWords(text: String): String = buildFtsCandidateQueries(ftsQueryTokens(text)).last().match

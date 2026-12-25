@@ -1,7 +1,7 @@
 [versions]
 
 # Project
-pws = "4.0.0-rc.2"
+pws = "4.0.0-rc.3"
 
 # Toolchain
 android-application = "9.2.1"
@@ -25,7 +25,10 @@ composeMultiplatform = "1.11.1"
 
 # Database
 room          = "2.8.4"
-sqlcipher     = "4.18.0"
+# Brings its own SQLite. Not 4.18.0–4.19.1: SQLite 3.53.x answers "malformed" to every question about the words of the search index (fts4aux), and
+# misprints are not corrected. From 4.21.0 on `beginTransactionReadOnly` no longer takes the write lock: check RoomTransactionRunner before going there.
+# A new version is red in SqlCipherEngineTest until e2e flow 20 has passed with it on a device or an emulator.
+sqlcipher     = "4.20.0"
 security-crypto = "1.1.0"
 androidx-core-ktx = "1.15.0" # Cursor.getStringOrNull/getIntOrNull used by PwsDb1x/2xDataProvider (legacy DB migration readers)
 

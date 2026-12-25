@@ -91,7 +91,19 @@ android {
   }
 }
 
+// The library of SQLCipher itself, for SqlCipherEngineTest: a JVM cannot load it, but can read which SQLite is inside.
+val sqlCipherLibrary = configurations.create("sqlCipherLibrary") {
+  isCanBeConsumed = false
+  isTransitive = false
+}
+
+class SqlCipherLibraryPath(@get:InputFiles @get:PathSensitive(PathSensitivity.NONE) val library: FileCollection) : CommandLineArgumentProvider {
+  override fun asArguments() = listOf("-Dpws.sqlcipher.aar=${library.singleFile}")
+}
+tasks.withType<Test>().configureEach { jvmArgumentProviders.add(SqlCipherLibraryPath(sqlCipherLibrary)) }
+
 dependencies {
+  sqlCipherLibrary(libs.sqlcipher) { artifact { type = "aar" } }
   implementation(libs.pws.domain)
   implementation(libs.pws.dbRoom)
   implementation(libs.pws.portableData)

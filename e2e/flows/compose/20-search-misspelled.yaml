@@ -1,0 +1,31 @@
+appId: ${APP_ID}
+name: "20 - Home: a word with one misprint still finds the song"
+---
+# The misprint is found only through the dictionary of the search index
+# (the fts4aux table songs_fts_words). JVM tests run on plain SQLite; this is the check
+# that SQLCipher on a device has it. Needs the book with "Слушайте повесть любви" (PV3300).
+
+- launchApp:
+    clearState: false
+
+- tapOn:
+    id: "${NAV_HOME}"
+
+- extendedWaitUntil:
+    visible:
+      id: "${FIELD_HOME_SEARCH}"
+    timeout: ${TIMEOUT_LONG}
+
+- tapOn:
+    id: "${FIELD_HOME_SEARCH}"
+- inputText: "${SEARCH_QUERY_MISSPELLED}"
+
+- extendedWaitUntil:
+    visible:
+      id: "${HOME_SUGGESTION_ZERO}"
+    timeout: ${TIMEOUT_MEDIUM}
+
+- assertVisible:
+    id: "${HOME_SUGGESTION_ZERO}"
+
+- takeScreenshot: "${SCREENSHOTS_DIR}/20-search-misspelled"

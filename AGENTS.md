@@ -28,12 +28,14 @@
 | Build content-delivery module     | `./gradlew :data:content-delivery:assembleDebug`  |
 | Unit tests (db module)            | `./gradlew :data:db-android:testRuDebugUnitTest`  |
 | Full app build (all flavors)      | `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` |
-| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru`        |
+| E2E smoke (Maestro, ready APK)    | `./e2e/scripts/run-compose.sh --flavor ru --apk <apk>` — takes an emulator by itself, a phone only with `--device` (its app data is never removed); on an emulator a failed install uninstalls the app **with its data** |
 
 **Rule of thumb:** module-scoped tasks first. Only run app-wide `assemble` to verify integration
 before declaring work done.
 
 **Gate (step 01+):** `./gradlew build -x assembleRuRelease -x assembleRustoreRelease -x assembleUkRelease -x assembleFullRelease` (release variants need signing; build them separately when signing is configured).
+**In the agent sandbox** (linux-arm64): `tools/sandbox-gate.py <stage>` — the same build; failures are compared with
+`tools/sandbox-gate-known-failures.txt` (Robolectric cannot run there, so those classes are "not run", not "green").
 
 ---
 
@@ -201,7 +203,8 @@ Display settings are not passed through `AppRoot`. The port lives in `pws-core` 
 (`UserPreferencesRepository`); `featuresModule` binds an in-memory default and `PwsComposeApplication`
 overrides it with `DataStoreUserPreferencesRepository` (module loaded after `featuresModule`). Screen
 models call the use cases; `AppRoot` observes the theme itself. The only platform effect left in the
-shell is `onKeepScreenOnChanged`. Key names live in `ThemePreferences.kt` (G3: never rename).
+shell is `onKeepScreenOnChanged`: it gets `true` with the "keep screen on" preference, and for ten minutes after a song is opened or
+turned to (`KeepScreenOnForSong` in `pws-core:features`). Key names live in `ThemePreferences.kt` (G3: never rename).
 
 ### Maestro testability
 
@@ -371,7 +374,9 @@ Apply on the shell root composable so Maestro can address Compose nodes by `test
 ## 11. Cross-repo navigation
 
 Most domain/UI lives in `pws-core`. If `grep` here returns nothing, search `../pws-core/`. The
-composite build means changes in either repo affect this build automatically.
+composite build means changes in either repo affect this build automatically — **only on a machine with both
+checkouts**. CI and `release-build.yml` take pws-core from GitHub Packages at the `pws` version of
+`gradle/libs.versions.toml`: release pws-core first, then raise that version, then push here.
 
 ---
 

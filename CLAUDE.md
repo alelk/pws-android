@@ -50,15 +50,21 @@ glue.
 
 ### Active plans (read first when relevant)
 
-**Current plan (in progress; В1–В7 accepted by default, README §12.3):**
-[`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost (restore from the
-old phone, DB key, legacy DB migration), no personal text in telemetry, small cleanups; steps 17–23. **Steps 17–22 and stage 23.1 (documents)
-are done** on `feature/user-data-safety` of both repos (step 17 also alone on `fix/pending-restore`), not pushed; the re-check (23.2)
-is done, the owner's device run and CI (23.3) are not; 19.6 goes with a later release. Open items: [findings.md](docs/ai/plans/2026-12-23_user-data-safety/findings.md)
-(«Итог») and the owner questions in step-23-close.
-**Not run:** Robolectric, CI (Android needs a released pws-core first), Keystore / SQLCipher and everything else on a device, signed release builds (R8 minify of ru and rustore passed) and e2e, Kotlin/Native, `compileKotlin` of pws-v2x after step 22.
+**Current plan:** [`2026-12-24_find-and-open-song`](docs/ai/plans/2026-12-24_find-and-open-song/README.md) — a song is found by its first words and
+opens without waiting (search results, search screens, song pager); steps 24–27, almost all code is in `pws-core`. Branch
+`feature/find-and-open-song` in both repos: steps 24–26, 27.1, 27.2 and 27.4 are done; acceptance (27.3) is **waiting** for one line, E2E flow 16 on an
+emulator. 27.4 fixed what acceptance had found: Home crashed on Android once the history had a song (also in `next`, so nothing goes to the stores without
+this fix), two flaky tests of pws-core and `run-compose.sh` (A-1…A-4 in [step-27](docs/ai/plans/2026-12-24_find-and-open-song/step-27-close.md)).
+SQLCipher is updated to **4.20.0** (stage 24.7): with 4.18.0 misprints were not corrected on a device. Orchestrator entry: README §7.6, §8.
+**Not run:** a phone (incl. opening an old database with 4.20.0 — only an emulator), Robolectric and CI, release builds with R8, e2e outside smoke (smoke: 10 of 11), Kotlin/Native / iOS. Merged into `next` when it is closed, then released together with the data fixes as one version, 3.9.0 (В1).
 
-**Previous plan:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
+**Previous plan:** [`2026-12-23_user-data-safety`](docs/ai/plans/2026-12-23_user-data-safety/README.md) — the user's data must not be lost; steps 17–23
+are done and merged into `next` of both repos (PR #111, `pws` 4.0.0-rc.2), **not in the stores yet** (3.8.1 there overwrites restored data on every start).
+Open: the owner's device run and questions ([step-23-close.md](docs/ai/plans/2026-12-23_user-data-safety/step-23-close.md)), 19.6 with a later release.
+**Not run:** Keystore / SQLCipher and everything else on a device, signed release builds (R8 minify of ru and rustore passed), e2e, Kotlin/Native,
+`compileKotlin` of pws-v2x after step 22.
+
+**Before it:** [`2026-12-22_domain-refactoring`](../pws-core/docs/ai/plans/2026-12-22_domain-refactoring/README.md)
 (lives in `pws-core`; pointer: [`docs/ai/plans/2026-12-22_domain-refactoring_plan.md`](docs/ai/plans/2026-12-22_domain-refactoring_plan.md);
 review results: [`R1…R29` table](../pws-core/docs/ai/reviews/2026-12-22_domain-review.md) §8).
 **Steps 10–16 are done and merged into `next`** (PR #110, released as 3.8.2-rc.1 on pws-core 4.0.0-rc.1). Touched here: `:data:content-delivery` (`catchingFailure`, `DomainError`, `Clock`,
@@ -73,12 +79,12 @@ step 08 (deferred, F3).
 
 Other plans in [`docs/ai/plans/`](docs/ai/plans/):
 
-- `2026-09-10_app-optimization-r8_plan.md` — R8 optimization (18% obfuscation / 19% shrinking).
+- `2026-09-10_app-optimization-r8_plan.md` — R8 optimization, done (3.7.1).
 - `2026-10-23_ukrainian-search_plan.md` — поиск по песням: украинский (ґ/є/ї/і, апострофы), санитизация FTS-запроса.
 
 Из прежнего плана библиотеки сборников (файла в репозитории нет) не сделаны T-001/T-002 (команды экспорта в pws-v2x-library-manager) и T-019/T-021.
 
-When the user references "current plan" without a name, default to the user data safety plan.
+When the user references "current plan" without a name, default to the find-and-open-song plan.
 
 ### Don't waste tokens on
 

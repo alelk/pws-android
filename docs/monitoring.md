@@ -64,10 +64,20 @@ Pending разрешается ровно один раз, в `MainActivity`:
 собирается **никогда**: `TelemetryPrivacy` отбрасывает любой ключ вне allow-list и обрезает значения
 до 64 символов, так что строка песни или поисковый запрос физически не проходит.
 
-События: `screen_view`, `song_open`, `search` (только длина запроса + число результатов),
+События: `screen_view`, `song_open`, `search` (без текста запроса, поля — ниже),
 `book_install`, `book_update`, `book_uninstall`, `book_import`, `onboarding_complete`,
 `paywall_shown`, `purchase`, `donation_prompt`, `premium_upsell_shown`, `entitlement_resolved`,
 `legacy_migration`, `backup_restore`, `database_open`.
+
+Поиск (plan 2026-12-24, этап 25.1) — событие `search`, одно на каждый выполненный поиск; отменённый (запрос успели изменить)
+и повторно показанный ответ события не шлют:
+
+- `query_length` — длина запроса без крайних пробелов; `result_count` — сколько песен найдено, `-1` при сбое;
+- `result`: `ok` / `error`; `duration_ms` — сколько шёл сам поиск, без паузы после набора;
+- `source`: `home` — поле на «Доме», `tab` — вкладка «Поиск», `number` — окно номера;
+- `kind` — по первой песне ответа: `exact` — в ней есть слова запроса, `similar` — только похожие, `none` — ничего или сбой.
+
+Если поиск бросил исключение, рядом non-fatal `search_failed` (`query_length`).
 
 RuStore (plan 2026-09-29):
 
@@ -90,7 +100,9 @@ RuStore (plan 2026-09-29):
 - Non-fatal: `entitlement_read_failed`, `entitlement_bad_subscription_date` (без самой строки),
   `entitlement_unknown_timeout`, `legacy_migration_gave_up`, `legacy_migration_waiting_for_key` (по каждому файлу не чаще раза на версию приложения), `legacy_records_not_accepted` (записи старой базы не удалось отложить, обычно нет места: файл ждёт), `legacy_records_skipped` (в старой базе есть записи, которые не прочитались: `source` — имя файла, `kind` — вид записей, `items_skipped` — сколько; остальные перенесены), `legacy_books_not_read` (сборники старой базы не прочитались, `source` — имя файла; для баз
   версий 1–3 — всегда), `legacy_settings_read_failed`,
-  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым).
+  `flavor_startup_failed`, `app_settings_corrupted` (файл настроек приложения повреждён и заменён пустым),
+  `search_words_unavailable` (не читается словарь поиска `songs_fts_words`: поиск работает, но опечатки не исправляет; не чаще раза за
+  процесс, текста запроса нет).
 
 Восстановление бэкапа (plan 2026-12-23, step 19.5) — событие `backup_restore`, только числа и слова из списка:
 

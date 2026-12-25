@@ -19,6 +19,7 @@ name: "Compose full suite (Phase 2 — including mutating tests)"
 - runFlow: 15-search-empty-results.yaml
 - runFlow: 16-home-recently-viewed.yaml
 - runFlow: 18-home-search-suggestions.yaml
+- runFlow: 20-search-misspelled.yaml
 
 # --- Mutation — Phase 1 ---
 - runFlow: 04-favorites-add-verify.yaml

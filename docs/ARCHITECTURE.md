@@ -162,7 +162,7 @@ DataStore (Preferences, one instance: appSettingsDataStore())
 Observe/UpdateAppPreferencesUseCase  ──►  ScreenModels and AppRoot (pws-core :features)
 ```
 
-`MainActivity` does not read DataStore; `AppRoot` observes the theme itself. The only platform effect left in the shell is `onKeepScreenOnChanged`.
+`MainActivity` does not read DataStore; `AppRoot` observes the theme itself. The only platform effect left in the shell is `onKeepScreenOnChanged`: `true` with the "keep screen on" preference, and for ten minutes after a song is opened or turned to.
 Key names live in `ThemePreferences.kt` (G3: never rename). `pws-app-preferences` has a single owner, `LegacyRuStoreEntitlementStore`.
 
 ---

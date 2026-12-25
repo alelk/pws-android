@@ -15,6 +15,11 @@ Run Maestro compose E2E flows against a local APK.
 Usage:
   ./e2e/scripts/run-compose.sh [options] [FLOW...]
 
+Device: without --device only an emulator (emulator-NNNN) is used, never a phone.
+On a phone (--device) the runner never uninstalls the app and never clears its data:
+--clean and flows that clear the state (clearState, 17-backup-restore) are refused,
+and a failed install ends the run.
+
 Positional FLOW arguments select specific flows by number or filename:
   2                # → flows/compose/02-search-basic.yaml
   4 5 6            # → flows 04, 05, 06 (in order)
@@ -23,6 +28,7 @@ Positional FLOW arguments select specific flows by number or filename:
 When no positional args are given, runs the smoke suite (or full suite with --full).
 
 Options:
+  --device SERIAL  adb device to run on; the only way to run on a phone
   --flavor NAME    Build flavor to test: ru, uk, full, rustore (default: ru)
   --apk PATH       Override APK path from compose.env / flavor default
   --app-id ID      Override application id from compose.env / flavor default
@@ -66,6 +72,7 @@ APK_OVERRIDE=""
 APP_ID_OVERRIDE=""
 FLOW_OVERRIDE=""
 FLAVOR="ru"
+DEVICE_OVERRIDE=""
 USE_FULL="false"
 DRY_RUN="false"
 CLEAN_STATE="false"
@@ -74,6 +81,9 @@ SELECTED_FLOWS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --device)
+      [[ -n "${2:-}" ]] || { echo "[ERROR] --device needs a serial" >&2; exit 1; }
+      DEVICE_OVERRIDE="$2"; shift 2 ;;
     --flavor)  FLAVOR="${2:-}"; shift 2 ;;
     --apk)     APK_OVERRIDE="${2:-}"; shift 2 ;;
     --app-id)  APP_ID_OVERRIDE="${2:-}"; shift 2 ;;
@@ -163,19 +173,61 @@ fi
 require_cmd adb
 require_cmd maestro
 
-DEVICE_ID="$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')"
-[[ -z "$DEVICE_ID" ]] && { echo "[ERROR] No online adb device. Start emulator first." >&2; exit 1; }
+# Maestro types the text of a flow through its JVM, which reads the arguments in the encoding of the locale: without UTF-8 a Cyrillic word is typed
+# as unreadable signs, and a search flow is red for no reason of the app.
+if [[ "$(locale charmap 2>/dev/null)" != "UTF-8" ]]; then
+  UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1 || true)"
+  [[ -n "$UTF8_LOCALE" ]] || { echo "[ERROR] No UTF-8 locale (C or en_US): set LC_ALL to one of 'locale -a'" >&2; exit 1; }
+  export LC_ALL="$UTF8_LOCALE"
+fi
+
+is_emulator() { [[ "$1" =~ ^emulator-[0-9]+$ ]]; }
+
+# The device: --device, else ANDROID_SERIAL if it names an emulator, else the first emulator.
+# A phone is never picked by itself: the suite can destroy the app's data.
+ONLINE_DEVICES="$(adb devices | awk 'NR>1 && $2=="device" {print $1}')"
+DEVICE_ID="$DEVICE_OVERRIDE"
+if [[ -z "$DEVICE_ID" ]] && is_emulator "${ANDROID_SERIAL:-}"; then
+  DEVICE_ID="$ANDROID_SERIAL"
+fi
+if [[ -z "$DEVICE_ID" ]]; then
+  for serial in $ONLINE_DEVICES; do
+    if is_emulator "$serial"; then DEVICE_ID="$serial"; break; fi
+  done
+fi
+if [[ -z "$DEVICE_ID" ]]; then
+  echo "[ERROR] No online emulator. Start one first; a phone is used only with --device <serial>." >&2
+  exit 1
+fi
+grep -qxF -- "$DEVICE_ID" <<<"$ONLINE_DEVICES" \
+  || { echo "[ERROR] Device is not online: $DEVICE_ID" >&2; exit 1; }
+# Every adb call below (and in scripts started from here) goes to this device.
+export ANDROID_SERIAL="$DEVICE_ID"
 echo "[INFO] Device: $DEVICE_ID"
+
+# Maestro does not read ANDROID_ADB_SERVER_ADDRESS itself (a remote adb server).
+MAESTRO=(maestro)
+if [[ -n "${ANDROID_ADB_SERVER_ADDRESS:-}" ]]; then
+  MAESTRO+=(--host "$ANDROID_ADB_SERVER_ADDRESS")
+fi
+MAESTRO+=(--device "$DEVICE_ID")
+
+# Maestro 2.12 takes only a relative path in takeScreenshot and puts the picture into the debug output of the flow; an older one resolves it against
+# the current directory. So Maestro runs in e2e/screenshots; every other path given to it is absolute.
+run_maestro() { (cd "$SCREENSHOTS_DIR" && "${MAESTRO[@]}" "$@"); }
 
 # Safety net: flows such as 19-onboarding-offline-skip toggle airplane mode. If one
 # fails mid-way the device could be left offline, breaking every subsequent flow (and
-# the next run). Always restore connectivity on exit.
+# the next run). Restore connectivity on exit. Not on a phone: the flows that toggle it
+# are refused there, and its airplane mode is its owner's choice.
 restore_network() {
-  adb -s "$DEVICE_ID" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 \
-    || adb -s "$DEVICE_ID" shell "settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false" >/dev/null 2>&1 \
+  adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 \
+    || adb shell "settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false" >/dev/null 2>&1 \
     || true
 }
-trap restore_network EXIT
+if is_emulator "$DEVICE_ID"; then
+  trap restore_network EXIT
+fi
 
 SCREENSHOTS_DIR="$E2E_DIR/screenshots"
 mkdir -p "$ARTIFACTS_DIR" "$REPORTS_DIR" "$SCREENSHOTS_DIR"
@@ -183,18 +235,6 @@ RUN_ID="$(now_ts)-compose-$FLAVOR"
 RUN_DIR="$ARTIFACTS_DIR/$RUN_ID"
 REPORT_DIR="$REPORTS_DIR/$RUN_ID"
 mkdir -p "$RUN_DIR" "$REPORT_DIR"
-
-echo "[INFO] Installing APK: $APK_PATH"
-adb install -r "$APK_PATH" || {
-  echo "[WARN] Install failed, uninstalling first..."
-  adb uninstall "$APP_ID" >/dev/null 2>&1 || true
-  adb install "$APK_PATH"
-}
-
-if [[ "$CLEAN_STATE" == "true" ]]; then
-  echo "[INFO] Clearing app data: $APP_ID"
-  adb shell pm clear "$APP_ID" >/dev/null
-fi
 
 # ---------------------------------------------------------------------------
 # Env vars forwarded to every flow — built from compose.env keys.
@@ -215,7 +255,7 @@ done < "$CONFIG_FILE"
 # skipped by the loop above. Forward it explicitly — flows reference it as
 # "appId: ${APP_ID}" and fail with "Unable to launch app undefined" without it.
 MAESTRO_ENV+=(--env "APP_ID=$APP_ID")
-MAESTRO_ENV+=(--env "SCREENSHOTS_DIR=$SCREENSHOTS_DIR")
+MAESTRO_ENV+=(--env "SCREENSHOTS_DIR=.")
 
 # ---------------------------------------------------------------------------
 # Flow lists
@@ -231,6 +271,7 @@ SMOKE_FLOWS=(
   15-search-empty-results.yaml
   16-home-recently-viewed.yaml
   18-home-search-suggestions.yaml
+  20-search-misspelled.yaml
 )
 FULL_FLOWS=(
   "${SMOKE_FLOWS[@]}"
@@ -262,6 +303,50 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# A phone keeps its owner's data: refuse whatever would clear it, before anything is touched.
+# ---------------------------------------------------------------------------
+# True if the flow, or a subflow it runs, clears the app state. An unreadable subflow counts too.
+clears_state() {
+  local flow="$1" sub
+  [[ "$(basename "$flow")" == "17-backup-restore.yaml" ]] && return 0 # pm clear between its phases
+  [[ -f "$flow" ]] || return 0
+  [[ -n "$(grep -v '^[[:space:]]*#' "$flow" | grep 'clearState' | grep -v 'clearState:[[:space:]]*false')" ]] && return 0
+  while IFS= read -r sub; do
+    clears_state "$(dirname "$flow")/$sub" && return 0
+  done < <(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?(runFlow|file):[[:space:]]*"?([^"#{[:space:]]+)"?.*/\3/p' "$flow")
+  return 1
+}
+
+if ! is_emulator "$DEVICE_ID"; then
+  if [[ "$CLEAN_STATE" == "true" ]]; then
+    echo "[ERROR] --clean clears the app data: emulator only, not $DEVICE_ID" >&2
+    exit 1
+  fi
+  for flow in "${FLOWS_TO_RUN[@]}"; do
+    if clears_state "$flow"; then
+      echo "[ERROR] $(basename "$flow") clears the app data: emulator only, not $DEVICE_ID" >&2
+      exit 1
+    fi
+  done
+fi
+
+echo "[INFO] Installing APK: $APK_PATH"
+adb install -r "$APK_PATH" || {
+  if ! is_emulator "$DEVICE_ID"; then
+    echo "[ERROR] Install failed on $DEVICE_ID. The app and its data are left as they are." >&2
+    exit 1
+  fi
+  echo "[WARN] Install failed, uninstalling first..."
+  adb uninstall "$APP_ID" >/dev/null 2>&1 || true
+  adb install "$APK_PATH"
+}
+
+if [[ "$CLEAN_STATE" == "true" ]]; then
+  echo "[INFO] Clearing app data: $APP_ID"
+  adb shell pm clear "$APP_ID" >/dev/null
+fi
+
+# ---------------------------------------------------------------------------
 # Run a single flow with up to $RETRIES retries.
 # Emits one JUnit XML per flow into $REPORT_DIR.
 # Retry safety: mutation flows all start with cold-start.yaml (clearState: true),
@@ -279,23 +364,21 @@ _run_backup_restore() {
   local verify_flow="$E2E_DIR/flows/compose/_helpers/backup-restore-verify.yaml"
 
   # Clean up stale backup files so only one file exists after export
-  adb -s "$DEVICE_ID" shell "rm -f /sdcard/Download/pws_backup_*.pws" 2>/dev/null || true
+  adb shell "rm -f /sdcard/Download/pws_backup_*.pws" 2>/dev/null || true
 
   # Phase 1: populate data + export (backup saved to Downloads via file picker)
   echo "[INFO]   Phase 1/2: setup and export"
-  maestro test "$export_flow" \
-    --udid "$DEVICE_ID" \
+  run_maestro test "$export_flow" \
     --debug-output "$debug" \
     "${MAESTRO_ENV[@]}" || { echo "[FAIL]   export phase failed"; return 1; }
 
   # Clear app private data; the backup file in Downloads is untouched
   echo "[INFO]   Clearing app state"
-  adb -s "$DEVICE_ID" shell pm clear "$APP_ID" > /dev/null
+  adb shell pm clear "$APP_ID" > /dev/null
 
   # Phase 2: relaunch → import via UI → verify
   echo "[INFO]   Phase 2/2: import via UI and verify restore"
-  maestro test "$verify_flow" \
-    --udid "$DEVICE_ID" \
+  run_maestro test "$verify_flow" \
     --debug-output "$debug" \
     --format junit \
     --output "$junit" \
@@ -324,8 +407,7 @@ run_flow() {
     if [[ "$name" == "17-backup-restore" ]]; then
       _run_backup_restore "$debug" "$junit" && ok=true
     else
-      maestro test "$flow" \
-          --udid "$DEVICE_ID" \
+      run_maestro test "$flow" \
           --debug-output "$debug" \
           --format junit \
           --output "$junit" \

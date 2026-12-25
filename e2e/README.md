@@ -10,8 +10,14 @@ Phase 1 covers only local execution for `ru` APK:
 - app launches and shows home content
 - basic search returns non-empty result set
 
-Configured APK path:
-`/Users/alexelkin/Projects/software-development/pws-android/output/pws-app-release-2.3.1-ru.apk`
+> **A phone keeps its data with `run-compose.sh` only.** Without `--device` it picks an emulator (`emulator-NNNN`), never a phone. On a
+> phone named by `--device <serial>` it never uninstalls the app and never clears its data: a failed install ends the run, and `--clean` and
+> flows that clear the state (`clearState`, `17-backup-restore`) are refused. On an emulator a failed `install -r` still uninstalls the app
+> together with its data. `run-local.sh` (its smoke flow starts with `clearState`), `rustore-entitlement.sh` and a hand-run `maestro test`
+> have **no such guard**: run them on an emulator.
+
+`run-local.sh` is the old smoke run: without `--apk` it takes the 2.3.1 APK named in `e2e/config/local-apk.env`. For the current app
+use `run-compose.sh` with `--apk` (below).
 
 ## Files
 
@@ -67,17 +73,18 @@ stable `contentDescription` values added to `pws-core/features`, not localized t
 | Nav tabs                 | `contentDescription = destination.route` (`"home"`, `"search"`, …) | `NavigationBar.kt`                                                                            |
 | Favorite FAB             | `contentDescription = "action:toggle-favorite"`                    | `SongDetailScreen.kt`                                                                         |
 | More actions menu        | `contentDescription = "action:more-actions"`                       | `SongDetailScreen.kt`                                                                         |
-| Edit song action         | `contentDescription = "action:edit-song"`                          | `SongDetailScreen.kt`                                                                         |
-| Edit tags action         | `contentDescription = "action:edit-tags"`                          | `SongDetailScreen.kt`                                                                         |
+| Edit song action         | `.testTag("action:edit-song")`                                     | `SongDetailSheets.kt`                                                                         |
+| Edit tags action         | `.testTag("action:edit-tags")`                                     | `SongDetailSheets.kt`                                                                         |
 | Save button              | `contentDescription = "action:save"`                               | `SongEditScreen.kt`                                                                           |
 | Add tag FAB              | `contentDescription = "action:add-tag"`                            | `TagsScreen.kt`                                                                               |
 | Search field             | `contentDescription = "field:search"`                              | `SearchField.kt`                                                                              |
 | Song list rows           | `contentDescription = "Song number N"`                             | `SongListItem.kt` (pre-existing)                                                              |
-| **Settings icon**        | `.testTag("action:open-settings")`                                 | `HomeScreen.kt`, `HistoryScreen.kt`, `FavoritesScreen.kt`, `SearchScreen.kt`, `TagsScreen.kt` |
-| **Number search chip**   | `.testTag("action:number-search")`                                 | `HomeScreen.kt` (`QuickActionsRow`)                                                           |
-| **Text search chip**     | `.testTag("action:text-search")`                                   | `HomeScreen.kt` (`QuickActionsRow`)                                                           |
-| **Home search field**    | `.testTag("field:home-search")`                                    | `SearchBarWithSuggestions.kt`                                                                 |
-| **Home suggestion N**    | `.testTag("home-suggestion-N")`                                    | `SearchBarWithSuggestions.kt`                                                                 |
+| **Settings icon**        | `.testTag("action:open-settings")`                                 | `SettingsAction.kt`, `HomeScreen.kt`, `HistoryScreen.kt`, `FavoritesScreen.kt`, `LibraryScreen.kt`, `SearchScreen.kt`, `TagsScreen.kt` |
+| **Number search button** | `.testTag("action:number-search")`                                 | `HomeSearch.kt` (`HomeSearchField`)                                                           |
+| **Home search field**    | `.testTag("field:home-search")`                                    | `HomeSearch.kt` (`HomeSearchField`)                                                           |
+| **Home suggestion N**    | `.testTag("home-suggestion-N")`                                    | `HomeScreen.kt`                                                                               |
+| **Search suggestion N**  | `.testTag("song-suggestion-N")`                                    | `SearchScreen.kt`                                                                             |
+| **Search cancel**        | `.testTag("action:search-cancel")`                                 | `SearchScreen.kt`                                                                             |
 | **Number input field**   | `.testTag("field:number-input")`                                   | `NumberInputModal.kt`                                                                         |
 | **Number suggestion N**  | `.testTag("number-suggestion-N")`                                  | `NumberInputModal.kt`                                                                         |
 | **Clear history button** | `.testTag("action:clear-history")`                                 | `HistoryScreen.kt`                                                                            |
@@ -97,7 +104,7 @@ Search query `"1"` is used because it is numeric and guaranteed to return result
 | `05-history-after-open.yaml`      | diagnostic   | history recorded after opening song (run separately while stabilizing) |
 | `06-tags-create-assign.yaml`      | mutation     | create tag → assign to song                                            |
 | `07-song-edit-title.yaml`         | mutation     | edit song title → verify                                               |
-| `08-navigation-tabs.yaml`         | smoke        | all 6 nav tabs open without error                                      |
+| `08-navigation-tabs.yaml`         | smoke        | all 4 nav tabs open without error                                      |
 | `09-books-to-song.yaml`           | smoke        | Books → book song list → open song                                     |
 | `10-settings-open.yaml`           | smoke        | settings icon → open → back                                            |
 | `11-home-number-search.yaml`      | smoke        | home number-search modal → suggestion → song                           |
@@ -107,6 +114,7 @@ Search query `"1"` is used because it is numeric and guaranteed to return result
 | `15-search-empty-results.yaml`    | smoke        | query with no matches → empty state                                    |
 | `16-home-recently-viewed.yaml`    | smoke        | open song → home "recently viewed" → tap card                          |
 | `18-home-search-suggestions.yaml` | smoke        | home inline search → suggestion → song                                 |
+| `20-search-misspelled.yaml`       | smoke        | a word with one misprint finds a song (index dictionary on SQLCipher)  |
 | `suite.yaml`                      | smoke bundle | flows 01 02 03 08 09 (read-only)                                       |
 | `suite-full.yaml`                 | full bundle  | all smoke + mutation flows                                             |
 
@@ -139,6 +147,14 @@ Edit a selector or timeout once in `_helpers/` instead of 11 times across flows.
 cd /Users/alexelkin/Projects/software-development/pws-android
 ./e2e/scripts/run-compose.sh
 ```
+
+### Device and remote adb server
+
+```bash
+./e2e/scripts/run-compose.sh --device emulator-5556   # a particular device
+```
+
+`ANDROID_ADB_SERVER_ADDRESS`, if set (an adb server on another machine), is passed to Maestro as `--host`: Maestro does not read it itself.
 
 ### Run against another flavor
 
@@ -217,7 +233,11 @@ The simplest way — pass the flow number(s) as positional arguments:
 
 - **JUnit reports** (one per flow): `e2e/reports/<timestamp>-compose-<flavor>/junit-<flow>.xml`
 - **Maestro debug output** (screenshots, hierarchy dumps):
-  `e2e/artifacts/<timestamp>-compose-<flavor>/<flow>/`
+  `e2e/artifacts/<timestamp>-compose-<flavor>/<flow>/`; the pictures of `takeScreenshot` are in its `takeScreenshot/` (Maestro 2.12 takes only
+  a relative path, so the runner passes `SCREENSHOTS_DIR=.`)
+
+`run-compose.sh` sets a UTF-8 locale when there is none: without it Maestro types Cyrillic as unreadable signs. A hand-run `maestro test` needs
+`LC_ALL=C.UTF-8` (macOS: `en_US.UTF-8`).
 
 ### Troubleshooting
 
