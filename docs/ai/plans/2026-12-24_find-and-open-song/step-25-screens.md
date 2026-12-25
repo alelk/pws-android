@@ -201,4 +201,23 @@ class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, tele
 **Проверки:** тесты; `grep -rn 'replace("0"' F` — пусто; картинка диалога с ошибкой в галерее; gate; `grep -rn "PENDING(25\." --include=*.kt .` — пусто.
 **Коммит:** `fix(search): open the song of the number that was typed and answer when a songbook has no such number`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя (25.4, 2026-12-25):** «Готово» → `HomeEvent.NumberSubmitted` → `number.firstAnswer()` → `HomeEffect.OpenSong`. Окно номера получает `LiveSearchState`;
+его содержимое — `NumberInputContent` (для галереи и теста). «Перейти к номеру» отвечает под полем, `SnackbarHostState` удалён.
+
+**Замки красные.**
+- `HomeScreenModelTest`, «Готово» берёт первую строку на экране → L10: `song 1` вместо `song 12`; ещё два теста — пусто вместо `song 12`.
+- Там же, убрана проверка «ответ уже ждут» → второе «Готово»: `[song 12, song 12]`.
+- `NumberSheetTapTest` (нажатия по отрисованному окну), снят `enabled = enabled` → песня прошлого номера открылась.
+- «Номера нет → диалог открыт с настоящим номером» тестом не закрыто: картинка `book-go-to-number-missing` (105) и `grep 'replace("0"'`.
+
+**Решения.**
+- **O-25.4-1.** При сбое поиска по номеру в окне — тот же `ErrorContent` с «Повторить», что на других экранах (`HomeEvent.NumberRetried`), подсказка под полем пуста.
+- **O-25.4-2.** Эффект открытия при уже закрытом окне отбрасывается: песня не открывается без просьбы.
+- **O-25.4-3.** «Не нажимаются» — `SearchResultItem(enabled = false)` и прозрачность 0.38 на весь список.
+- **O-25.4-4.** «Не найдено» в диалоге сборника пропадает при любом изменении номера и переживает поворот (`rememberSaveable`).
+
+**Не видели:** шторку с клавиатурой на телефоне (влезает ли «Повторить» над клавиатурой), «Готово» и диалог — прогон на устройстве; e2e не запускались (метки прежние).
+
+**Галерея:** `number-sheet-results`, `-old-results`, `-not-found`, `-failed`, `book-go-to-number-missing`.
+**Gate:** pws-core зелёный (`.gate/core-25.4.log`); pws-android — `OK`, not run 27 классов (`.gate/android-25.4.log`). В baseline'ах `features` сдвинуты строки и подписи `HomeContent`;
+записи `NumberInputModal.kt` из ktlint-baseline убраны (вместо них `@file:Suppress`).
