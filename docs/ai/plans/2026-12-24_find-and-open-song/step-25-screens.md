@@ -71,7 +71,28 @@ class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, tele
 **Документ:** `pws-android/docs/monitoring.md` §2 — новые поля `search`.
 **Коммит:** `fix(search): stop the endless spinner, one live search behind every search field` + в pws-android `docs(monitoring): …`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя (25.1, 2026-12-25):** `LiveSearch` и `LiveSearchState` — `F/search/LiveSearch.kt`; в `HomeScreenModel` два, в `SearchScreenModel` один.
+
+**Замки красные** — `LiveSearchTest` на копии сегодняшней логики (`debounce` + `distinctUntilChanged`, `firstAnswer` = первая строка на экране, в событии ещё ключ `query`
+с текстом запроса), все 11 тестов упали: L9 → `phase` остался `Searching` после «а», «аб», «а»; L10 → вернулась `song 1` вместо `song 12`; L11 → ключ `query` вне списка
+и текст запроса в значении. На настоящем классе зелёные.
+
+**Решения.**
+- **O-25.1-1.** `query_length` — длина текста без крайних пробелов (того, что ищется); раньше — вместе с пробелами.
+- **O-25.1-2.** При сбое `kind = none`, `result_count = -1` (как было).
+- **O-25.1-3.** Заменённый поиск, который не отменился вовремя, ничего не показывает и не шлёт (`ensureActive` после ответа).
+- **O-25.1-4.** Экраны изменены только чтобы читать новое состояние: чипы, `SearchResultsScreen` и поведение «Дома» — 25.2. Под полем вкладки «Поиск» решает частный
+  `SearchBody` (анимация — на смену вида, а не на каждую букву); 25.2 заменит его на `LiveSearchContent`. Удалён `SearchResultsList`: без `SearchUiState.Results` его никто не звал.
+- **O-25.1-5.** Baseline'ы `features`: сдвинуты номера строк, у `SearchContent` новая подпись, две записи убраны (`SearchResultsList`, `TooGenericExceptionCaught` модели поиска).
+
+**Тесты «было → стало»** (ни один не удалён):
+- поиск: `Idle` при пустом → `LiveSearchState(query = "   ")`; «Loading → Suggestions» → `Searching → Answered`; «Error state» → `Failed`; «ClearQuery: Idle и пустой `query`» →
+  `LiveSearchState()`; в тесте события добавлен `source = tab`;
+- «Дом»: `searchQuery` / `numberQuery` → `search.query` / `number.query`; `searchSuggestions` / `numberSuggestions` → `….items`; `isSearching = true` → `phase = Searching`;
+  `false` → `Idle` (пусто), `Answered` (после ответа), `Failed` (сбой); предел номера `15` → `50` (DF1).
+
+**Для следующих этапов.** `firstAnswer()` готов, окно номера его ещё не зовёт («Готово» — 25.4). Сбой поиска на «Доме» и в окне номера пока выглядит как пустота
+(25.2, 25.4); на вкладке — «search_error_title» и в заголовке, и в тексте, без «Повторить» (25.2). Галерея `search-results` сейчас совпадает с `search-suggestions`.
 
 ---
 

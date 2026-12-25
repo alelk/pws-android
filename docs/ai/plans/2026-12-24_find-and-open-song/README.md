@@ -288,7 +288,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 | 24.6 | Эмулятор: обновление и словарь на настоящем SQLCipher | android | sonnet | done (поток 20 — после 24.7) |
 | 24.7 | Словарь опечаток на настоящем SQLCipher (найдено в 24.6) | оба | opus | done |
 | **25** | **[Экраны поиска](step-25-screens.md)** | | | |
-| 25.1 | `LiveSearch` и три места, телеметрия (DF13, DF14, DF21; L9–L11) | core | sonnet | todo |
+| 25.1 | `LiveSearch` и три места, телеметрия (DF13, DF14, DF21; L9–L11) | core | sonnet | done |
 | 25.2 | «Дом» и вкладка «Поиск» отвечают всегда; чипы и мёртвый код (DF14–DF17) | core | sonnet | todo |
 | 25.3 | Одна строка результата и «Похожие песни» (DF18, DF19) | core | sonnet | todo |
 | 25.4 | Номер: «Готово» и «Перейти к номеру» (DF20) | core | sonnet | todo |

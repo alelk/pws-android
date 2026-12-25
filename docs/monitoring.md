@@ -64,10 +64,20 @@ Pending разрешается ровно один раз, в `MainActivity`:
 собирается **никогда**: `TelemetryPrivacy` отбрасывает любой ключ вне allow-list и обрезает значения
 до 64 символов, так что строка песни или поисковый запрос физически не проходит.
 
-События: `screen_view`, `song_open`, `search` (только длина запроса + число результатов),
+События: `screen_view`, `song_open`, `search` (без текста запроса, поля — ниже),
 `book_install`, `book_update`, `book_uninstall`, `book_import`, `onboarding_complete`,
 `paywall_shown`, `purchase`, `donation_prompt`, `premium_upsell_shown`, `entitlement_resolved`,
 `legacy_migration`, `backup_restore`, `database_open`.
+
+Поиск (plan 2026-12-24, этап 25.1) — событие `search`, одно на каждый выполненный поиск; отменённый (запрос успели изменить)
+и повторно показанный ответ события не шлют:
+
+- `query_length` — длина запроса без крайних пробелов; `result_count` — сколько песен найдено, `-1` при сбое;
+- `result`: `ok` / `error`; `duration_ms` — сколько шёл сам поиск, без паузы после набора;
+- `source`: `home` — поле на «Доме», `tab` — вкладка «Поиск», `number` — окно номера;
+- `kind` — по первой песне ответа: `exact` — в ней есть слова запроса, `similar` — только похожие, `none` — ничего или сбой.
+
+Если поиск бросил исключение, рядом non-fatal `search_failed` (`query_length`).
 
 RuStore (plan 2026-09-29):
 
