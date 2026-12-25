@@ -293,7 +293,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 | 25.3 | Одна строка результата и «Похожие песни» (DF18, DF19) | core | sonnet | done |
 | 25.4 | Номер: «Готово» и «Перейти к номеру» (DF20) | core | sonnet | done |
 | **26** | **[Открыть и листать](step-26-open-and-swipe.md)** | | | |
-| 26.1 | Список сборника без текстов (DF22; L12) | core | sonnet | todo |
+| 26.1 | Список сборника без текстов (DF22; L12) | core | sonnet | done |
 | 26.2 | Соседние страницы готовы (DF23; L13) | core | opus | todo |
 | 26.3 | Прокрутка не сбрасывается (DF24) | core | opus | todo |
 | 26.4 | Экран не гаснет на песне (DF25) | core | sonnet | todo |

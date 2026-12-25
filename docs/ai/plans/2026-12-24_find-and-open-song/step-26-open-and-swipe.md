@@ -34,7 +34,13 @@ related: [ README.md, findings.md ]
 **Проверки:** L12; `Room…Contract`-тесты; gate обоих репозиториев.
 **Коммит:** `perf(songs): read the song list of a book without the lyrics`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя:** 2026-12-25, done (кроме коммита).
+
+- Список сборника — `getBookSongsByBookIdFlow` → `BookSongRow` (join без `lyric`); `SongNumberWithSongEntity` и его записи в baseline'ах `:data:db-room` удалены. `observeAllInBook` — с `distinctUntilChanged()`. Схема Room не менялась.
+- O-26.1-1: `BookSongRow` лежит в `SongNumberDao.kt`: отдельный файл в пакете `song_number` потребовал бы новой записи в baseline (инвариант 8).
+- O-26.1-2: L12 смотрит не на текст запроса, а на столбцы всех statement'ов, которые Room готовит на драйвере: в старом `SELECT * FROM song_numbers` + `@Relation` слова `lyric` не было, скан аннотации был бы зелёным и на нём.
+- Красное на коде до правки (`.gate/core-26.1-red.log`, pws-core): `@Relation` → «should not contain element "lyric"»; без `distinctUntilChanged` правка текста → «Expected null but actual was [названия]». Тест «тот же список по номерам» — сторож, зелёный до и после.
+- Замер: JVM, ПВ-3300 (3300 песен; строки `pws.3.0.0.db` перенесены в новую базу v16), `observeAllInBook(…).first()`, медиана из 40 прогонов после 20 прогревочных: **12,3 → 3,2 мс**. Тексты этих песен — 3,61 МБ, названия — 0,17 МБ. На устройстве не мерилось. Временный тест замера удалён.
 
 ---
 
