@@ -233,7 +233,11 @@ The simplest way — pass the flow number(s) as positional arguments:
 
 - **JUnit reports** (one per flow): `e2e/reports/<timestamp>-compose-<flavor>/junit-<flow>.xml`
 - **Maestro debug output** (screenshots, hierarchy dumps):
-  `e2e/artifacts/<timestamp>-compose-<flavor>/<flow>/`
+  `e2e/artifacts/<timestamp>-compose-<flavor>/<flow>/`; the pictures of `takeScreenshot` are in its `takeScreenshot/` (Maestro 2.12 takes only
+  a relative path, so the runner passes `SCREENSHOTS_DIR=.`)
+
+`run-compose.sh` sets a UTF-8 locale when there is none: without it Maestro types Cyrillic as unreadable signs. A hand-run `maestro test` needs
+`LC_ALL=C.UTF-8` (macOS: `en_US.UTF-8`).
 
 ### Troubleshooting
 

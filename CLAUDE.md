@@ -52,9 +52,9 @@ glue.
 
 **Current plan:** [`2026-12-24_find-and-open-song`](docs/ai/plans/2026-12-24_find-and-open-song/README.md) — a song is found by its first words and
 opens without waiting (search results, search screens, song pager); steps 24–27, almost all code is in `pws-core`. Branch
-`feature/find-and-open-song` in both repos: steps 24–26, 27.1 and 27.2 are done; acceptance (27.3) is **waiting**: the search numbers pass, but **Home crashes on
-Android once the history has a song** (a list key in `pws-core` that does not fit a `Bundle`; since step 13.1, also in `next`) — no release until it is
-fixed; two tests make the pws-core gate flaky (A-1…A-3 in [step-27](docs/ai/plans/2026-12-24_find-and-open-song/step-27-close.md)).
+`feature/find-and-open-song` in both repos: steps 24–26, 27.1, 27.2 and 27.4 are done; acceptance (27.3) is **waiting** for one line, E2E flow 16 on an
+emulator. 27.4 fixed what acceptance had found: Home crashed on Android once the history had a song (also in `next`, so nothing goes to the stores without
+this fix), two flaky tests of pws-core and `run-compose.sh` (A-1…A-4 in [step-27](docs/ai/plans/2026-12-24_find-and-open-song/step-27-close.md)).
 SQLCipher is updated to **4.20.0** (stage 24.7): with 4.18.0 misprints were not corrected on a device. Orchestrator entry: README §7.6, §8.
 **Not run:** a phone (incl. opening an old database with 4.20.0 — only an emulator), Robolectric and CI, release builds with R8, e2e outside smoke (smoke: 10 of 11), Kotlin/Native / iOS. Merged into `next` when it is closed, then released together with the data fixes as one version, 3.9.0 (В1).
 

@@ -173,6 +173,14 @@ fi
 require_cmd adb
 require_cmd maestro
 
+# Maestro types the text of a flow through its JVM, which reads the arguments in the encoding of the locale: without UTF-8 a Cyrillic word is typed
+# as unreadable signs, and a search flow is red for no reason of the app.
+if [[ "$(locale charmap 2>/dev/null)" != "UTF-8" ]]; then
+  UTF8_LOCALE="$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1 || true)"
+  [[ -n "$UTF8_LOCALE" ]] || { echo "[ERROR] No UTF-8 locale (C or en_US): set LC_ALL to one of 'locale -a'" >&2; exit 1; }
+  export LC_ALL="$UTF8_LOCALE"
+fi
+
 is_emulator() { [[ "$1" =~ ^emulator-[0-9]+$ ]]; }
 
 # The device: --device, else ANDROID_SERIAL if it names an emulator, else the first emulator.
@@ -203,6 +211,10 @@ if [[ -n "${ANDROID_ADB_SERVER_ADDRESS:-}" ]]; then
   MAESTRO+=(--host "$ANDROID_ADB_SERVER_ADDRESS")
 fi
 MAESTRO+=(--device "$DEVICE_ID")
+
+# Maestro 2.12 takes only a relative path in takeScreenshot and puts the picture into the debug output of the flow; an older one resolves it against
+# the current directory. So Maestro runs in e2e/screenshots; every other path given to it is absolute.
+run_maestro() { (cd "$SCREENSHOTS_DIR" && "${MAESTRO[@]}" "$@"); }
 
 # Safety net: flows such as 19-onboarding-offline-skip toggle airplane mode. If one
 # fails mid-way the device could be left offline, breaking every subsequent flow (and
@@ -243,7 +255,7 @@ done < "$CONFIG_FILE"
 # skipped by the loop above. Forward it explicitly — flows reference it as
 # "appId: ${APP_ID}" and fail with "Unable to launch app undefined" without it.
 MAESTRO_ENV+=(--env "APP_ID=$APP_ID")
-MAESTRO_ENV+=(--env "SCREENSHOTS_DIR=$SCREENSHOTS_DIR")
+MAESTRO_ENV+=(--env "SCREENSHOTS_DIR=.")
 
 # ---------------------------------------------------------------------------
 # Flow lists
@@ -356,7 +368,7 @@ _run_backup_restore() {
 
   # Phase 1: populate data + export (backup saved to Downloads via file picker)
   echo "[INFO]   Phase 1/2: setup and export"
-  "${MAESTRO[@]}" test "$export_flow" \
+  run_maestro test "$export_flow" \
     --debug-output "$debug" \
     "${MAESTRO_ENV[@]}" || { echo "[FAIL]   export phase failed"; return 1; }
 
@@ -366,7 +378,7 @@ _run_backup_restore() {
 
   # Phase 2: relaunch → import via UI → verify
   echo "[INFO]   Phase 2/2: import via UI and verify restore"
-  "${MAESTRO[@]}" test "$verify_flow" \
+  run_maestro test "$verify_flow" \
     --debug-output "$debug" \
     --format junit \
     --output "$junit" \
@@ -395,7 +407,7 @@ run_flow() {
     if [[ "$name" == "17-backup-restore" ]]; then
       _run_backup_restore "$debug" "$junit" && ok=true
     else
-      "${MAESTRO[@]}" test "$flow" \
+      run_maestro test "$flow" \
           --debug-output "$debug" \
           --format junit \
           --output "$junit" \
