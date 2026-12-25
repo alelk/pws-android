@@ -162,7 +162,26 @@ class LiveSearch(scope: CoroutineScope, source: String, debounce: Duration, tele
 **Проверки:** тест `booksLine`; метки `home-suggestion-N`, `song-suggestion-N`, `number-suggestion-N` передаются снаружи; ратчеты `DpLiteralRatchet`, `MaterialThemeRatchet` не выросли; картинки; gate.
 **Коммит:** `feat(search): one result row with every songbook of the song, similar songs under their own title`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя (25.3, 2026-12-25):** одна строка на все три места — `SearchResultItem` (`F/components/SearchResultRow.kt`): заголовок «Похожие песни» перед первым
+похожим и сама строка. `SearchSuggestion.similar` берётся из `match`. Удалены `SearchSuggestionItem`, `SearchSuggestionRow`, `NumberSuggestionItem`, `booksByNumber`,
+`booksDisplayText`, `booksDisplayTextForNumber`, `primarySongNumber`.
+
+**Замки красные** — `BooksLineTest` (5) на копии прежней логики (сборники только первого, если номера разные; разделитель « | »): упали 3 — «один после другого», «свой номер
+у другого», «порядок сборников»; «один сборник» и «вне сборников» зелёные и там. `LiveSearchTest` «похожее помечено» — без `similar = …` в `toUi()` получено `[false, false]`.
+Заголовок, перенос названия и рамка номера проверены только картинками.
+
+**Решения.**
+- **O-25.3-1.** TalkBack читает «название, номер песни N, сборники»; отрывок текста не читается — этап называет три части.
+- **O-25.3-2.** Заголовок рисуется внутри элемента списка первой похожей песни (в `Column`: сетка иначе наложила бы его на строку) — ключи и метки не меняются.
+- **O-25.3-3.** У песни вне сборников значок ноты занимает место рамки номера: названия стоят в одну колонку.
+- **O-25.3-4.** `NumberBadge`: не меньше 40 dp, растёт с текстом, боковой отступ 2 dp — при обычном шрифте вид прежний.
+- **O-25.3-5.** В окне номера видны все сборники (было три), строкой с многоточием.
+
+**Не видели:** окно номера (это шторка, в галерее её нет) и TalkBack — прогон на устройстве; потоки e2e не запускались (ищут по меткам, метки прежние).
+**Вне объёма:** при масштабе шрифта 2,0 запрос в поле вкладки «Поиск» обрезан кнопками «123», «×» и «Отмена» (`search-row-large-font`).
+
+**Галерея:** `search-similar`, `search-long-title`, `search-row-large-font`, `home-search-similar`.
+**Gate:** pws-core зелёный (`.gate/core-25.3.log`); pws-android — `OK`, not run 27 классов (`.gate/android-25.3.log`). Из detekt-baseline убраны две записи, в ktlint-baseline сдвинуты номера строк.
 
 ---
 

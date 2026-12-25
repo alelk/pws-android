@@ -290,7 +290,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 | **25** | **[Экраны поиска](step-25-screens.md)** | | | |
 | 25.1 | `LiveSearch` и три места, телеметрия (DF13, DF14, DF21; L9–L11) | core | sonnet | done |
 | 25.2 | «Дом» и вкладка «Поиск» отвечают всегда; чипы и мёртвый код (DF14–DF17) | core | sonnet | done |
-| 25.3 | Одна строка результата и «Похожие песни» (DF18, DF19) | core | sonnet | todo |
+| 25.3 | Одна строка результата и «Похожие песни» (DF18, DF19) | core | sonnet | done |
 | 25.4 | Номер: «Готово» и «Перейти к номеру» (DF20) | core | sonnet | todo |
 | **26** | **[Открыть и листать](step-26-open-and-swipe.md)** | | | |
 | 26.1 | Список сборника без текстов (DF22; L12) | core | sonnet | todo |
