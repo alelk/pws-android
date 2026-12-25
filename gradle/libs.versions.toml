@@ -1,7 +1,7 @@
 [versions]
 
 # Project
-pws = "4.0.0-rc.2"
+pws = "4.0.0-rc.3"
 
 # Toolchain
 android-application = "9.2.1"
