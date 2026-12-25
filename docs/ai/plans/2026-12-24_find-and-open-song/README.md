@@ -295,7 +295,7 @@ cd pws-core && PWS_SEARCH_DB=$DB PWS_SEARCH_QUESTIONS=$PWD/.gate/questions-all.t
 | **26** | **[Открыть и листать](step-26-open-and-swipe.md)** | | | |
 | 26.1 | Список сборника без текстов (DF22; L12) | core | sonnet | done |
 | 26.2 | Соседние страницы готовы (DF23; L13) | core | opus | done |
-| 26.3 | Прокрутка не сбрасывается (DF24) | core | opus | todo |
+| 26.3 | Прокрутка не сбрасывается (DF24) | core | opus | done |
 | 26.4 | Экран не гаснет на песне (DF25) | core | sonnet | todo |
 | **27** | **[Закрытие](step-27-close.md)** | | | |
 | 27.1 | Документы ↔ код | оба | sonnet | todo |
