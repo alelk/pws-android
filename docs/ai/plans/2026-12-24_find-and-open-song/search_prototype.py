@@ -29,12 +29,11 @@ PER_QUERY, ENOUGH, SHOWN = 100, 120, 50
 
 
 def term(words, i):
-    """Слово ищется по началу; короткое (1–2 буквы) в середине запроса — целиком: «о» — это слово «о», а не всё на «о»."""
+    """Слово ищется по началу; короткое (1–2 буквы) в середине запроса — сначала целиком: «о» — это слово «о», а не всё на «о»."""
     return words[i] + ('*' if len(words[i]) > 2 or i == len(words) - 1 else '')
 
 
-def expressions(words):
-    t = [term(words, i) for i in range(len(words))]
+def expressions(t):
     e = [('"^' + ' '.join(t) + '"', True), (' '.join('name:' + x for x in t), True)]  # True: короткие названия вперёд
     if len(t) > 1:
         e += [('"' + ' '.join(t) + '"', False), (' NEAR/5 '.join(t), False)]
@@ -129,12 +128,30 @@ class Search:
 
     def candidates(self, words):
         found = {}
-        for match, by_name in expressions(words):
+        self.ask(expressions([term(words, i) for i in range(len(words))]), found)
+        return found
+
+    def by_start(self, words, found):
+        """Песен мало, а внутри запроса есть короткое слово — добавить те, где и оно только начало слова: «хр воскрес», «ещ одна гора».
+        Самый общий вопрос охватывает остальные четыре: они нужны, только если его ответ не поместился."""
+        if len(found) < SHOWN and any(len(w) <= 2 for w in words[:-1]):
+            *surer, widest = expressions([w + '*' for w in words])
+            if self.ask([widest], found) == PER_QUERY:
+                more = {}  # свой счёт до ENOUGH: лучшие места не должны зависеть от того, сколько уже найдено
+                self.ask(surer, more)
+                found.update(more)
+        return found
+
+    def ask(self, questions, found):
+        """Добавляет ответы к found, пока там меньше ENOUGH песен; возвращает размер последнего ответа."""
+        rows = []
+        for match, by_name in questions:
             if len(found) >= ENOUGH:
                 break
-            for (song,) in self.sql(BY_NAME if by_name else AS_IS, (match, PER_QUERY)):
+            rows = self.sql(BY_NAME if by_name else AS_IS, (match, PER_QUERY))
+            for (song,) in rows:
                 found.setdefault(song)
-        return found
+        return len(rows)
 
     def ranked(self, words, songs, shift):
         rows = []
@@ -149,7 +166,7 @@ class Search:
         words = tokens(query, 8)
         if not words:
             return []
-        rows = self.ranked(words, self.candidates(words), 0)
+        rows = self.ranked(words, self.by_start(words, self.candidates(words)), 0)
         seen = {r[-1] for r in rows}
 
         def add(more):
