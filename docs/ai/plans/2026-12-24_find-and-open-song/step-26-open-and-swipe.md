@@ -137,4 +137,15 @@ related: [ README.md, findings.md ]
 **Документ:** `pws-core/docs` или `AGENTS.md`, если там описана настройка «не выключать экран».
 **Коммит:** `feat(song): keep the screen on for ten minutes while a song is open`
 
-**Заметки исполнителя:** —
+**Заметки исполнителя:** 2026-12-25, done (кроме коммита).
+
+- `F/app/KeepScreenOn.kt`: `KeepScreenOnRequests` (счётчик запросов), `KeepScreenOnForSong(song)` — просит на 10 минут при появлении и смене песни, уход с экрана отменяет; `KeepScreenOnEffect` — сообщает оболочке `настройка || запросы`.
+  `AppRoot` держит запросы и отдаёт их через `CompositionLocal`. `SongDetailScreen` просит из `SongDetailPager`, `SongDetailBySongIdScreen` — из `Content()`. `MainActivity` и порт настроек не менялись.
+- O-26.4-1: возврат на песню с экрана, открытого поверх (правка, другая песня по ссылке), или со своей вкладки — это новое открытие, ещё 10 минут. Листы поверх песни срок не продлевают и не прерывают. Прокрутка и касания не продлевают.
+- O-26.4-2: пока песня грузится или не найдена, экран тоже не гаснет: считается от открытия, а не от появления текста.
+- Замки — `KeepScreenOnTest` (7 тестов в `ImageComposeScene`, время виртуальное). Красное — поломками нового кода (`.gate/core-26.4-red.log`, pws-core): без срока → 4 теста «expected false but was true»; запрос не зависит от песни → «другая песня» и «страницы»;
+  настройка не учитывается → «с настройкой не гаснет»; флаг вместо счётчика → «уход верхней не гасит нижнюю»; неизвестная настройка как «выкл» → «ничего не сообщается»; пейджер не просит → «страницы песен».
+- **Не проверено тестом:** вызов в `SongDetailBySongIdScreen.Content()`, подключение в `AppRoot`, сам флаг окна на устройстве.
+- Документ: `AGENTS.md` и `docs/ARCHITECTURE.md` в pws-android (там названа `onKeepScreenOnChanged`); KDoc `AppRoot`. Ссылку на файл `KeepScreenOn.kt` в `AGENTS.md` не писать: `AgentsFactsTest` ищет названные файлы в этом репозитории.
+- Baseline'ы ktlint: сдвинуты номера строк в `AppRoot.kt` и `SongDetailScreen.kt`, новых записей нет.
+- Gate: core — зелёный (`.gate/core-26.4.log`); android — OK, только 27 известных классов «not run» (`.gate/android-26.4.log`).

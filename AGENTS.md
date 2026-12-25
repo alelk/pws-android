@@ -203,7 +203,8 @@ Display settings are not passed through `AppRoot`. The port lives in `pws-core` 
 (`UserPreferencesRepository`); `featuresModule` binds an in-memory default and `PwsComposeApplication`
 overrides it with `DataStoreUserPreferencesRepository` (module loaded after `featuresModule`). Screen
 models call the use cases; `AppRoot` observes the theme itself. The only platform effect left in the
-shell is `onKeepScreenOnChanged`. Key names live in `ThemePreferences.kt` (G3: never rename).
+shell is `onKeepScreenOnChanged`: it gets `true` with the "keep screen on" preference, and for ten minutes after a song is opened or
+turned to (`KeepScreenOnForSong` in `pws-core:features`). Key names live in `ThemePreferences.kt` (G3: never rename).
 
 ### Maestro testability
 
